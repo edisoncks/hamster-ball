@@ -35,6 +35,8 @@ export class BotController {
   private moveX = 0;
   private moveY = 0;
   private dashPending = false;
+  private lastDirX = 0;
+  private lastDirZ = 0;
   /** Total dash requests issued (test/debug statistic). */
   dashesRequested = 0;
 
@@ -91,6 +93,7 @@ export class BotController {
       let escapedAt = 2.0;
       let minEdge = Infinity;
       let ok = true;
+      let reentered = 0;
       for (let s = 0; s < 12; s++) {
         const vPar = vx * dx + vz * dz;
         const nPar =
@@ -113,12 +116,18 @@ export class BotController {
           break;
         }
         const tt = t + (s + 1) * dt;
-        if (escapedAt === 2.0 && !stage.isDangerous(x, z, tt)) escapedAt = (s + 1) * dt;
-        if (escapedAt < 2.0 && s + 1 >= Math.round(escapedAt / dt) + 2) break;
+        const danger = stage.isDangerous(x, z, tt);
+        if (escapedAt === 2.0) {
+          if (!danger) escapedAt = (s + 1) * dt;
+        } else if (danger) {
+          reentered++;
+        }
       }
       if (!ok) continue;
+      // prefer leaving soon, then staying clear, then edge clearance
       const score =
-        -escapedAt * 10 +
+        -escapedAt * 10 -
+        reentered * 0.9 +
         Math.min(minEdge, tuning.edgeMargin) * 0.4 +
         (dx * me.facingX + dz * me.facingZ) * 0.05 -
         (escapedAt >= 2.0 ? 5 : 0);
@@ -282,8 +291,9 @@ export class BotController {
       // no target: cautious holds the centre; others drift back toward it
       const d = Math.hypot(me.x, me.z);
       if (this.profile.personality === 'cautious') {
-        // hold a ring around the hub (never the hub itself: sweeper arms cross it)
-        if (d > 4.4) {
+        // hold a ring around the hub (never the hub itself: sweeper arms cross
+        // it); stand still when safe and dodge only when a hazard comes.
+        if (d > 4.6) {
           const n = normalize2(-me.x, -me.z);
           desiredX = n[0];
           desiredZ = n[1];
@@ -291,14 +301,6 @@ export class BotController {
           const n = normalize2(me.x, me.z);
           desiredX = n[0] * 0.6;
           desiredZ = n[1] * 0.6;
-        } else if (d > 0.05) {
-          // drift in the direction the turntable and arms turn, so the arms
-          // approach slowly instead of head-on
-          const tx = me.z / d;
-          const tz = -me.x / d;
-          const n = normalize2(tx - me.x * 0.2, tz - me.z * 0.2);
-          desiredX = n[0] * 0.45;
-          desiredZ = n[1] * 0.45;
         }
       } else if (d > 1.5) {
         const n = normalize2(-me.x, -me.z);
@@ -371,8 +373,14 @@ export class BotController {
         if (eMid < 0.25) score -= 3;
         if (eFar < 0.25) score -= 5;
 
-        // hazard checks: now, mid, far
+        // hazard checks: now, very near, mid, far
         const dangerNow = stage.isDangerous(me.x, me.z, t);
+        if (stage.isDangerous(me.x + me.vx * 0.08 + dx * 0.2, me.z + me.vz * 0.08 + dz * 0.2, t + 0.08)) {
+          score -= 1.6;
+        }
+        if (stage.isDangerous(me.x + me.vx * 0.15 + dx * 0.42, me.z + me.vz * 0.15 + dz * 0.42, t + 0.15)) {
+          score -= 1.8;
+        }
         const dangerMid = stage.isDangerous(mx + dx * 0.6, mz + dz * 0.6, t + 0.22);
         const dangerFar = stage.isDangerous(fx, fz, t + HORIZON);
         const dangerMid2 = stage.isDangerous((fx + me.x) * 0.5, (fz + me.z) * 0.5, t + 0.35);
@@ -396,6 +404,9 @@ export class BotController {
         if (stage.edgeDistance(lateX, lateZ) < margin) score -= 1.6;
         if (!stage.floorContains(lateX, lateZ)) score -= 3.0;
 
+        // stickiness: prefer continuing in roughly the previous direction so the
+        // bot does not zigzag between neighbouring candidates
+        score += (dx * this.lastDirX + dz * this.lastDirZ) * 0.22;
         // tiny deterministic-ish jitter from the seeded rng keeps bots unstuck
         score += this.rng.range(-0.02, 0.02);
 
@@ -423,6 +434,10 @@ export class BotController {
       this.moveY = 0;
       this.dashPending = false;
       return;
+    }
+    if (outX !== 0 || outZ !== 0) {
+      this.lastDirX = outX;
+      this.lastDirZ = outZ;
     }
     const [ix, iy] = worldToInput(outX, outZ, 0);
     this.moveX = ix;

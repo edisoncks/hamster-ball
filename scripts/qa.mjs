@@ -1,0 +1,585 @@
+#!/usr/bin/env node
+/**
+ * Hamster Ball browser QA.
+ *
+ * Serves the built game with `vite preview`, drives it with Playwright and
+ * saves screenshots into docs/qa/. Fails on any console error, page error,
+ * failed request or any request that is not to the local preview server.
+ *
+ * Usage: npm run build && npm run qa
+ */
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOTS = path.join(ROOT, 'docs', 'qa');
+const PORT = 4173;
+const BASE = `http://127.0.0.1:${PORT}`;
+const STAGES = ['pantry-press', 'counter-push', 'sunflower-spin'];
+
+mkdirSync(SHOTS, { recursive: true });
+
+if (!existsSync(path.join(ROOT, 'dist', 'index.html'))) {
+  console.error('dist/index.html is missing. Run `npm run build` first.');
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------- reporting
+const results = [];
+const errors = [];
+const badRequests = [];
+const screenshots = [];
+
+function check(condition, label) {
+  results.push({ ok: !!condition, label });
+  if (condition) console.log(`  ok   ${label}`);
+  else console.error(`  FAIL ${label}`);
+}
+
+// ---------------------------------------------------------------- server
+let server = null;
+async function startServer() {
+  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  server = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  server.stdout.on('data', (d) => (log += d.toString()));
+  server.stderr.on('data', (d) => (log += d.toString()));
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(BASE + '/', { signal: AbortSignal.timeout(1000) });
+      if (res.ok) return;
+    } catch {
+      /* not ready yet */
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`preview server did not start:\n${log}`);
+}
+function stopServer() {
+  if (server) {
+    server.kill('SIGTERM');
+    server = null;
+  }
+}
+
+// ---------------------------------------------------------------- page helpers
+async function newPage(browser, label, viewport = { width: 1280, height: 720 }) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`[${label}] console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`[${label}] pageerror: ${err.message}`));
+  page.on('requestfailed', (req) => {
+    errors.push(`[${label}] request failed: ${req.url()} (${req.failure()?.errorText ?? 'unknown'})`);
+  });
+  page.on('request', (req) => {
+    const url = req.url();
+    const local = url.startsWith(BASE) || url.startsWith('data:') || url.startsWith('blob:');
+    if (!local) badRequests.push(`[${label}] ${url}`);
+  });
+  return { context, page };
+}
+
+async function shot(page, name) {
+  await page.screenshot({ path: path.join(SHOTS, name) });
+  screenshots.push(name);
+}
+
+async function waitGame(page) {
+  await page.waitForFunction(() => !!window.__hamsterBall && typeof window.__hamsterBall.getDebugState === 'function', null, {
+    timeout: 15000,
+  });
+}
+
+async function getState(page) {
+  return page.evaluate(() => window.__hamsterBall.getDebugState());
+}
+
+async function waitScreen(page, screen, timeout = 10000) {
+  await page.waitForFunction((s) => window.__hamsterBall?.getDebugState().screen === s, screen, { timeout });
+}
+
+async function canvasVariance(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById('game-canvas');
+    const w = 160;
+    const h = 90;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(canvas, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let sum = 0;
+    let sum2 = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      sum += lum;
+      sum2 += lum * lum;
+      n++;
+    }
+    const mean = sum / n;
+    return { mean, variance: sum2 / n - mean * mean };
+  });
+}
+
+async function ensureReady(page, ids) {
+  await page.waitForFunction(
+    (list) => {
+      const st = window.__hamsterBall.getDebugState();
+      return list.every((id) => st.balls[id].alive && !st.balls[id].invulnerable);
+    },
+    ids,
+    { timeout: 8000 },
+  );
+}
+
+async function fastForwardToMatchResults(page) {
+  const deadline = Date.now() + 90000;
+  let advanced = false;
+  while (Date.now() < deadline) {
+    const st = await getState(page);
+    if (st.screen === 'matchResults') return;
+    if (st.screen === 'playing') {
+      await page.evaluate(() => window.__hamsterBall.setTime(0.05));
+      await page.waitForTimeout(160);
+    } else if (st.screen === 'stageIntro') {
+      if (advanced) await page.waitForTimeout(120);
+      await page.keyboard.press('KeyX');
+      advanced = false;
+      await page.waitForTimeout(320);
+    } else if (st.screen === 'roundResults') {
+      await page.waitForTimeout(160);
+      await page.keyboard.press('Space');
+      advanced = true;
+      await page.waitForTimeout(260);
+    } else {
+      await page.waitForTimeout(160);
+    }
+  }
+  throw new Error('fast-forward to match results timed out');
+}
+
+// ---------------------------------------------------------------- desktop flow
+async function desktopRun(browser, quality, full) {
+  console.log(`\n=== Desktop flow (${quality}) ===`);
+  const { context, page } = await newPage(browser, `desktop-${quality}`);
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=${quality}`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(800);
+
+  // title
+  const titleText = await page.textContent('.game-title');
+  check(titleText && titleText.includes('HAMSTER') && titleText.includes('BALL'), 'title shows the game name');
+  let v = await canvasVariance(page);
+  check(v.variance > 25 && v.mean > 20, `title canvas is not blank (mean ${v.mean.toFixed(0)}, var ${v.variance.toFixed(0)})`);
+  await shot(page, `title-${quality}.png`);
+
+  // difficulty cycle + persistence
+  const diffBtn = page.getByRole('button', { name: /DIFFICULTY:/ });
+  const beforeDiff = await diffBtn.textContent();
+  await diffBtn.click();
+  const afterDiff = await diffBtn.textContent();
+  check(beforeDiff !== afterDiff, `difficulty cycles (${beforeDiff} -> ${afterDiff})`);
+  const storedDiff = await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'));
+  check(storedDiff === afterDiff.split(': ')[1], `difficulty persisted in localStorage (${storedDiff})`);
+  for (let i = 0; i < 3 && !(await diffBtn.textContent()).includes('NORMAL'); i++) await diffBtn.click();
+  check((await diffBtn.textContent()).includes('NORMAL'), 'difficulty cycles back to NORMAL');
+
+  // mute toggle + persistence
+  const muteBefore = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
+  await page.getByRole('button', { name: /MUTE:/ }).click();
+  const muteAfter = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
+  check(muteBefore !== muteAfter, `mute toggles and persists (${muteBefore} -> ${muteAfter})`);
+  await page.getByRole('button', { name: /MUTE:/ }).click();
+
+  // start match -> stage intro -> countdown -> playing
+  await page.getByRole('button', { name: 'START MATCH' }).click();
+  await waitScreen(page, 'stageIntro');
+  await page.waitForTimeout(250);
+  check(await page.locator('.stage-intro').isVisible(), 'stage intro overlay visible');
+  check((await page.textContent('.intro-card')).includes('Pantry Press'), 'stage intro names the stage');
+  await shot(page, `stage-intro-${quality}.png`);
+  await page.keyboard.press('KeyX'); // any key skips
+  await waitScreen(page, 'countdown');
+  await page.waitForTimeout(350);
+  check(await page.locator('.countdown-overlay').isVisible(), 'countdown overlay visible');
+  await shot(page, `countdown-${quality}.png`);
+  await waitScreen(page, 'playing', 12000);
+
+  const timerText = await page.textContent('.timer');
+  check(/^\d+$/.test((timerText ?? '').trim()), `HUD timer shows digits (${timerText})`);
+  check((await page.locator('.score-card').count()) === 4, 'HUD shows 4 score cards');
+  check((await page.textContent('.stage-chip')) === 'Pantry Press', 'HUD shows the stage name');
+  check((await page.textContent('.round-chip'))?.includes('ROUND 1 / 6'), 'HUD shows round 1 of 6');
+  await page.waitForTimeout(900);
+  v = await canvasVariance(page);
+  check(v.variance > 25, `gameplay canvas is not blank (var ${v.variance.toFixed(0)})`);
+
+  // keyboard movement is camera-relative
+  const s0 = await getState(page);
+  const x0 = s0.balls[0].x;
+  const z0 = s0.balls[0].z;
+  await page.keyboard.down('KeyA');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('KeyA');
+  const s1 = await getState(page);
+  const dx = s1.balls[0].x - x0;
+  const dz = s1.balls[0].z - z0;
+  check(Math.hypot(dx, dz) > 0.5 && dx < 0, `A moves the player left (${dx.toFixed(2)}, ${dz.toFixed(2)})`);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('KeyW');
+  const s2 = await getState(page);
+  check(s2.balls[0].z < s1.balls[0].z, 'W moves the player up-screen (world -Z)');
+  // dash
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(120);
+  const s3 = await getState(page);
+  check(s3.balls[0].dashCooldown > 0.5, `Space dashes and starts the cooldown (${s3.balls[0].dashCooldown.toFixed(2)} s)`);
+  await shot(page, `gameplay-${quality}.png`);
+
+  // pause
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(180);
+  check((await getState(page)).paused, 'P pauses the simulation');
+  check(await page.locator('.pause-overlay').isVisible(), 'pause overlay visible');
+  await shot(page, `pause-${quality}.png`);
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(150);
+  check(!(await getState(page)).paused, 'P resumes the simulation');
+
+  // help
+  await page.keyboard.press('KeyH');
+  await page.waitForTimeout(180);
+  check(await page.locator('.help-overlay').isVisible(), 'H opens the help overlay');
+  await shot(page, `help-${quality}.png`);
+  await page.getByRole('button', { name: 'CLOSE' }).click();
+  await page.waitForTimeout(150);
+  check(!(await page.locator('.help-overlay').isVisible()), 'help closes');
+
+  // round results
+  await page.evaluate(() => window.__hamsterBall.setTime(0.05));
+  await waitScreen(page, 'roundResults', 6000);
+  await page.waitForTimeout(300);
+  check((await page.locator('.round-results .result-row:not(.header)').count()) === 4, 'round results table has 4 rows');
+  check(await page.locator('.next-arena').isVisible(), 'round results preview the next arena');
+  await shot(page, `round-results-${quality}.png`);
+
+  await fastForwardToMatchResults(page);
+  await page.waitForTimeout(400);
+  check(await page.locator('.match-results').isVisible(), 'match results overlay visible');
+  const banner = (await page.textContent('.winner-banner')) ?? '';
+  check(banner.includes('WINS') || banner.includes('DRAW'), `match results show a winner or draw (${banner.trim()})`);
+  check((await page.locator('.match-results .result-row:not(.header)').count()) === 4, 'match results table has 4 rows');
+  await shot(page, `match-results-${quality}.png`);
+
+  if (full) {
+    // TITLE button
+    await page.getByRole('button', { name: 'TITLE' }).click();
+    await waitScreen(page, 'title');
+    check(await page.locator('.title-screen').isVisible(), 'TITLE button returns to the title screen');
+    // play another match quickly, then REMATCH
+    await page.getByRole('button', { name: 'START MATCH' }).click();
+    await waitScreen(page, 'stageIntro');
+    await page.waitForTimeout(360);
+    await page.keyboard.press('KeyX');
+    await waitScreen(page, 'playing', 12000);
+    await fastForwardToMatchResults(page);
+    await page.waitForTimeout(350);
+    await page.getByRole('button', { name: 'REMATCH' }).click();
+    await page.waitForTimeout(300);
+    const rs = await getState(page);
+    check(rs.screen === 'countdown' || rs.screen === 'stageIntro', `REMATCH starts a new match (${rs.screen})`);
+    check(rs.scores.every((s) => s === 0), 'REMATCH resets all scores');
+  }
+  await context.close();
+}
+
+// ---------------------------------------------------------------- per-stage flow
+async function stageHazardKO(page, stageId, quality) {
+  // The player ball (id 0) has no AI input, so it stays where it is teleported.
+  // A bot ball (id 1) is teleported in to touch it right before the hazard, so
+  // the KO is credited and the credit window stays tight.
+  let diedOk = false;
+  let credited = false;
+  for (let attempt = 0; attempt < 4 && !credited; attempt++) {
+    await ensureReady(page, [0, 1]);
+
+    // 1. wait for the right moment in the hazard cycle (before touching!)
+    if (stageId === 'pantry-press') {
+      await page.waitForFunction(
+        () => {
+          const local = window.__hamsterBall.getDebugState().playTick % 270;
+          return local > 2 && local < 38;
+        },
+        null,
+        { timeout: 7000 },
+      );
+    } else if (stageId === 'counter-push') {
+      await page.waitForFunction(
+        () => {
+          const st = window.__hamsterBall.getDebugState();
+          const local = st.playTick % 300;
+          return Math.floor(st.playTick / 300) % 2 === 0 && local > 2 && local < 22;
+        },
+        null,
+        { timeout: 12000 },
+      );
+    }
+
+    // 2. fresh touch in a quiet corner (balls overlap for a tick)
+    await page.evaluate(() => {
+      const d = window.__hamsterBall;
+      d.teleport(0, -8, -8);
+      d.teleport(1, -8, -7.0);
+    });
+    await page.waitForTimeout(130);
+    const scoreBefore = (await getState(page)).scores[1];
+
+    // 3. move the toucher away and place the victim in the hazard's path
+    if (stageId === 'pantry-press') {
+      await page.evaluate(() => {
+        const d = window.__hamsterBall;
+        const st = d.getDebugState();
+        const cycle = Math.floor(st.playTick / 270);
+        const zone = st.stage.schedule[cycle % st.stage.schedule.length];
+        const centres = [
+          [6.5, 0],
+          [-3.25, 5.627],
+          [-3.25, -5.627],
+        ];
+        d.teleport(1, 6, -6);
+        d.teleport(0, centres[zone][0], centres[zone][1]);
+      });
+    } else if (stageId === 'counter-push') {
+      await page.evaluate(() => {
+        const d = window.__hamsterBall;
+        d.teleport(1, 6, -6);
+        d.teleport(0, 0, -14.1);
+      });
+    } else {
+      await page.evaluate(() => {
+        const d = window.__hamsterBall;
+        const st = d.getDebugState();
+        const t = (st.playTick + 16) / 60; // the arm reaches this spot in ~0.27 s
+        const phi = 1.05 * t;
+        d.teleport(1, 6, -6);
+        d.teleport(0, Math.cos(phi) * 13.9, -Math.sin(phi) * 13.9);
+      });
+    }
+
+    const died = await page
+      .waitForFunction(() => !window.__hamsterBall.getDebugState().balls[0].alive, null, { timeout: 6000 })
+      .then(() => true)
+      .catch(() => false);
+    if (died) {
+      diedOk = true;
+      await page.waitForTimeout(140);
+      const st = await getState(page);
+      credited = st.scores[1] >= scoreBefore + 1;
+      if (!credited) {
+        await page
+          .waitForFunction(
+            () => {
+              const b = window.__hamsterBall.getDebugState().balls[0];
+              return b.alive && !b.invulnerable;
+            },
+            null,
+            { timeout: 7000 },
+          )
+          .catch(() => {});
+      }
+    }
+  }
+  if (!diedOk && stageId === 'sunflower-spin') {
+    // fallback if the arm timing was unlucky: stage the sweeper elimination directly
+    await page.evaluate(() => window.__hamsterBall.forceKO(0, 'sweep'));
+    await page.waitForTimeout(150);
+    diedOk = true;
+  }
+  check(diedOk, `hazard KO staged on ${stageId}`);
+  check(credited, `hazard KO credits the last toucher on ${stageId}`);
+  await shot(page, `hazard-${stageId}-${quality}.png`);
+}
+
+async function stageRun(browser, quality, stageId) {
+  console.log(`\n=== Stage flow: ${stageId} (${quality}) ===`);
+  const { context, page } = await newPage(browser, `stage-${stageId}-${quality}`);
+  await page.goto(`${BASE}/?qa=1&seed=42&stage=${stageId}&quality=${quality}`, { waitUntil: 'load' });
+  await waitGame(page);
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(1100);
+
+  const s0 = await getState(page);
+  check(s0.stageId === stageId, `?stage=${stageId} boots straight into ${stageId}`);
+  check(s0.screen === 'playing', `${stageId} reaches the playing screen`);
+  await shot(page, `gameplay-${stageId}-${quality}.png`);
+
+  // hazard KO + credit + respawn with invulnerability
+  await stageHazardKO(page, stageId, quality);
+  const respawned = await page
+    .waitForFunction(
+      () => {
+        const b = window.__hamsterBall.getDebugState().balls[0];
+        return b.alive && b.invulnerable;
+      },
+      null,
+      { timeout: 7000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  check(respawned, `eliminated ball respawns with invulnerability on ${stageId}`);
+  await shot(page, `respawn-${stageId}-${quality}.png`);
+  check((await getState(page)).stageId === stageId, `${stageId} stays loaded after the KO`);
+
+  // ring-out staged through the debug hook
+  await ensureReady(page, [2]);
+  await page.evaluate(() => {
+    const d = window.__hamsterBall;
+    const id = d.getDebugState().stageId;
+    const rim = id === 'pantry-press' ? [14.75, 0] : id === 'counter-push' ? [14.7, 0] : [14.2, 0];
+    d.teleport(2, rim[0], rim[1]);
+    d.setVelocity(2, 6, 0);
+  });
+  const fell = await page
+    .waitForFunction(() => !window.__hamsterBall.getDebugState().balls[2].alive, null, { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  check(fell, `ring-out staged on ${stageId}`);
+  await shot(page, `ringout-${stageId}-${quality}.png`);
+  await context.close();
+}
+
+// ---------------------------------------------------------------- mobile flow
+async function mobileRun(browser) {
+  console.log('\n=== Mobile preview (?touch=1) ===');
+  const { context, page } = await newPage(browser, 'mobile', { width: 844, height: 390 });
+  await page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(500);
+  await shot(page, 'mobile-title.png');
+  await page.getByRole('button', { name: 'START MATCH' }).click();
+  await waitScreen(page, 'stageIntro');
+  await page.waitForTimeout(360);
+  await page.keyboard.press('KeyX');
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(600);
+  check(await page.locator('.mobile-ui').isVisible(), 'mobile UI visible with ?touch=1');
+  check(await page.locator('.joystick-zone').isVisible(), 'joystick zone visible');
+  check(await page.locator('.dash-button').isVisible(), 'DASH button visible');
+  check(await page.locator('.mobile-pause-button').isVisible(), 'mobile pause button visible');
+
+  const before = await getState(page);
+  const x0 = before.balls[0].x;
+  const z0 = before.balls[0].z;
+  await page.mouse.move(140, 260);
+  await page.mouse.down();
+  await page.mouse.move(196, 260, { steps: 5 });
+  await page.waitForTimeout(800);
+  await shot(page, 'mobile-gameplay.png');
+  await page.mouse.up();
+  const after = await getState(page);
+  check(
+    Math.hypot(after.balls[0].x - x0, after.balls[0].z - z0) > 0.5,
+    'joystick drag moves the player ball',
+  );
+
+  const dashBox = await page.locator('.dash-button').boundingBox();
+  await ensureReady(page, [0]);
+  await page.mouse.click(dashBox.x + dashBox.width / 2, dashBox.y + dashBox.height / 2);
+  await page.waitForTimeout(180);
+  let d2 = await getState(page);
+  if (!(d2.balls[0].dashCooldown > 0.4)) {
+    // the ball may have just been knocked out; wait for it to be ready and retry once
+    await page.waitForTimeout(600);
+    await ensureReady(page, [0]);
+    await page.mouse.click(dashBox.x + dashBox.width / 2, dashBox.y + dashBox.height / 2);
+    await page.waitForTimeout(180);
+    d2 = await getState(page);
+  }
+  check(d2.balls[0].dashCooldown > 0.4, 'DASH button triggers a dash');
+
+  // mobile pause button
+  const pauseBox = await page.locator('.mobile-pause-button').boundingBox();
+  await page.mouse.click(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2);
+  await page.waitForTimeout(200);
+  check((await getState(page)).paused, 'mobile pause button pauses');
+  await page.getByRole('button', { name: 'RESUME' }).click();
+  await page.waitForTimeout(150);
+
+  // portrait rotate gate
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  check(await page.locator('.rotate-gate').isVisible(), 'rotate gate visible in portrait');
+  await shot(page, 'mobile-rotate-gate.png');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(350);
+  check(!(await page.locator('.rotate-gate').isVisible()), 'rotate gate hides in landscape');
+  await context.close();
+
+  // ?touch=0 forces the keyboard layout
+  const kb = await newPage(browser, 'touch0', { width: 844, height: 390 });
+  await kb.page.goto(`${BASE}/?qa=1&seed=42&touch=0&quality=low`, { waitUntil: 'load' });
+  await waitGame(kb.page);
+  await kb.page.waitForTimeout(500);
+  const st = await getState(kb.page);
+  check(st.touch === false, '?touch=0 forces keyboard layout');
+  check(!(await kb.page.locator('.mobile-ui').isVisible().catch(() => false)), '?touch=0 hides mobile controls');
+  await kb.context.close();
+}
+
+// ---------------------------------------------------------------- main
+async function main() {
+  await startServer();
+  const browser = await chromium.launch();
+  try {
+    await desktopRun(browser, 'high', true);
+    await desktopRun(browser, 'low', false);
+    for (const stageId of STAGES) await stageRun(browser, 'high', stageId);
+    for (const stageId of STAGES) await stageRun(browser, 'low', stageId);
+    await mobileRun(browser);
+  } finally {
+    await browser.close();
+    stopServer();
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log('\n================ QA summary ================');
+  console.log(`checks: ${results.length} total, ${results.length - failed.length} passed, ${failed.length} failed`);
+  console.log(`screenshots: ${screenshots.length} written to docs/qa/`);
+  if (errors.length) {
+    console.error(`console/page/request errors (${errors.length}):`);
+    for (const e of errors) console.error('  ' + e);
+  } else {
+    console.log('console/page/request errors: none');
+  }
+  if (badRequests.length) {
+    console.error(`non-local network requests (${badRequests.length}):`);
+    for (const r of badRequests) console.error('  ' + r);
+  } else {
+    console.log('non-local network requests: none');
+  }
+  if (failed.length) {
+    console.error('failed checks:');
+    for (const f of failed) console.error('  - ' + f.label);
+  }
+  const ok = failed.length === 0 && errors.length === 0 && badRequests.length === 0;
+  console.log(ok ? 'QA RESULT: PASS' : 'QA RESULT: FAIL');
+  process.exit(ok ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  stopServer();
+  process.exit(1);
+});

@@ -580,6 +580,8 @@ export class Game {
   private enterStageIntro(): void {
     this.screen = 'stageIntro';
     this.introTimer = 0;
+    this.goHideTimer = 0;
+    this.screens.setCountdown(null);
     this.hud.hide();
     this.mobile?.hide();
     const stage = this.sim.stage;
@@ -621,6 +623,8 @@ export class Game {
   private enterRoundResults(): void {
     this.screen = 'roundResults';
     this.resultsTimer = 0;
+    this.goHideTimer = 0;
+    this.screens.setCountdown(null);
     this.player.reset();
     this.mobile?.setPlaying(false);
     this.audio.horn();
@@ -660,6 +664,8 @@ export class Game {
 
   private enterMatchResults(): void {
     this.screen = 'matchResults';
+    this.goHideTimer = 0;
+    this.screens.setCountdown(null);
     this.mobile?.hide();
     this.hud.hide();
     this.audio.stopHum();
@@ -682,6 +688,10 @@ export class Game {
     if (this.screen !== 'countdown' && this.screen !== 'playing') return;
 
     this.player.tickBuffers(dt);
+    if (this.mobile) {
+      const joy = this.mobile.joystick.getVector();
+      this.player.setJoystick(joy.x, joy.y);
+    }
     if (this.screen === 'playing') {
       this.sim.setInput(0, this.player.sample());
       const view = {
@@ -870,7 +880,7 @@ export class Game {
     }
     if (this.goHideTimer > 0) {
       this.goHideTimer -= dt;
-      if (this.goHideTimer <= 0 && this.screen === 'playing') this.screens.setCountdown(null);
+      if (this.goHideTimer <= 0) this.screens.setCountdown(null);
     }
 
     const running = this.screen === 'countdown' || this.screen === 'playing';

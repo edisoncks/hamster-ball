@@ -386,11 +386,52 @@ describe('sunflower-spin hazards', () => {
     expect(events.filter((e) => e.kind === 'sweep')).toHaveLength(1);
     const armCall = velocityCalls.find((c) => c.cancelDash);
     expect(armCall).toBeTruthy();
-    // immediate re-contact inside the cooldown window does not shove again
+    // The arm is solid for as long as the ball overlaps it: the rule is forced
+    // again on the next tick, but the sweep event stays throttled.
+    balls[0].vx = 0;
+    balls[0].vz = 0;
     holder.time = DT;
     h.fixedUpdate(DT, DT, ctx);
+    const ax = armAxis(DT);
+    const s2 = 8 * ax.ux;
+    const sign2 = s2 >= 0 ? 1 : -1;
+    const px2 = ax.ux * s2;
+    const pz2 = ax.uz * s2;
+    expect(balls[0].vx).toBeCloseTo(SS.armOmega * pz2 + ax.ux * sign2 * SS.armPushOut, 6);
+    expect(balls[0].vz).toBeCloseTo(-SS.armOmega * px2 + ax.uz * sign2 * SS.armPushOut, 6);
+    expect(velocityCalls.filter((c) => c.cancelDash)).toHaveLength(2);
     expect(events.filter((e) => e.kind === 'sweep')).toHaveLength(1);
-    expect(velocityCalls.filter((c) => c.cancelDash)).toHaveLength(1);
+  });
+
+  it('a ball cannot cross the arm line: every contact tick overrides its velocity', () => {
+    const h = new SunflowerSpinHazards();
+    const balls = makeBalls();
+    placeBall(balls[0], 8, 0.5); // inside the corridor, on the +Z side of the +X arm
+    balls[0].vz = 12; // trying to cut straight across the arm
+    balls[1].alive = false;
+    balls[2].alive = false;
+    balls[3].alive = false;
+    const { ctx, holder } = fakeCtx(balls);
+    holder.time = 0;
+    for (let tick = 0; tick < 6; tick++) {
+      h.fixedUpdate(DT, holder.time, ctx);
+      // advance one tick: the arm rotates and the ball moves with its forced velocity
+      holder.time = (tick + 1) * DT;
+      // perpendicular offset from the arm line, in the arm's rotating frame
+      const axis = armAxis(holder.time);
+      const perpAfter = balls[0].x * axis.uz - balls[0].z * axis.ux;
+      expect(Math.abs(perpAfter)).toBeGreaterThan(0.35); // never reaches the arm line
+      // integrate the ball position with its current velocity for the next tick
+      balls[0].x += balls[0].vx * DT;
+      balls[0].z += balls[0].vz * DT;
+      // keep it in the corridor for this test (the arm carries it around)
+      const a2 = armAxis(holder.time);
+      const sAlong = balls[0].x * a2.ux + balls[0].z * a2.uz;
+      const perp = balls[0].x * a2.uz - balls[0].z * a2.ux;
+      const sign = Math.abs(perp) / Math.max(1e-9, Math.abs(perp));
+      balls[0].x = a2.ux * sAlong + a2.uz * perp * sign;
+      balls[0].z = a2.uz * sAlong - a2.ux * perp * sign;
+    }
   });
 
   it('the opposite arm pushes the mirrored way', () => {

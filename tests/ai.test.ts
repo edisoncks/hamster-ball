@@ -67,15 +67,15 @@ describe('bots', () => {
     const bots = makeAllBots('HARD', 77);
     let botKOs = 0;
     let botSelfKOs = 0;
-    let dangerTicks = 0;
-    let aliveBotTicks = 0;
-    const perStage: Record<string, { kos: number; self: number; dangerTicks: number; ticks: number }> = {};
+    const perStage: Record<string, { kos: number; self: number; dangerTicks: number; entries: number; ticks: number; rounds: number }> = {};
     for (let round = 0; round < 6; round++) {
       sim.setupRound(round);
       for (let i = 0; i < 180; i++) sim.step();
       sim.takeEvents();
       const stageId = sim.stage.id;
-      const rec = (perStage[stageId] ??= { kos: 0, self: 0, dangerTicks: 0, ticks: 0 });
+      const rec = (perStage[stageId] ??= { kos: 0, self: 0, dangerTicks: 0, entries: 0, ticks: 0, rounds: 0 });
+      rec.rounds++;
+      const wasDangerous = [false, false, false, false];
       for (let i = 0; i < 3600 && sim.phase === 'playing'; i++) {
         const view = {
           balls: sim.balls,
@@ -97,24 +97,39 @@ describe('bots', () => {
         }
         for (const id of [1, 2, 3]) {
           const b = sim.balls[id];
-          if (!b.alive || !b.supported) continue;
-          aliveBotTicks++;
-          rec.ticks++;
-          if (sim.stage.isDangerous(b.x, b.z, sim.playTick * FIXED_DT)) {
-            dangerTicks++;
-            rec.dangerTicks++;
+          if (!b.alive || !b.supported) {
+            wasDangerous[id] = false;
+            continue;
           }
+          rec.ticks++;
+          const dangerous = sim.stage.isDangerous(b.x, b.z, sim.playTick * FIXED_DT);
+          if (dangerous) rec.dangerTicks++;
+          if (dangerous && !wasDangerous[id]) rec.entries++;
+          wasDangerous[id] = dangerous;
         }
       }
     }
     const selfRate = botSelfKOs / Math.max(1, botKOs);
-    const dangerRate = dangerTicks / Math.max(1, aliveBotTicks);
     // eslint-disable-next-line no-console
-    console.log('AI HARD stats', JSON.stringify({ botKOs, botSelfKOs, selfRate, dangerRate, perStage }));
+    console.log('AI HARD stats', JSON.stringify({ botKOs, botSelfKOs, selfRate, perStage }));
     expect(botKOs).toBeGreaterThan(0);
     expect(selfRate).toBeLessThanOrEqual(0.25);
     expect(botSelfKOs).toBeLessThanOrEqual(6);
-    expect(dangerRate).toBeLessThan(0.03);
+    // Stationary hazards: bots almost never stand inside a marked zone or lane.
+    for (const id of ['pantry-press', 'counter-push']) {
+      const rec = perStage[id];
+      expect(rec).toBeTruthy();
+      expect(rec.dangerTicks / rec.ticks).toBeLessThan(0.015);
+    }
+    // Sweeping arms: a caught ball is physically held in the corridor, so measure
+    // how often bots enter a dangerous cell in the first place. Sunflower Spin's
+    // arms cross the whole disc, so a few contacts per bot-round are expected.
+    const sun = perStage['sunflower-spin'];
+    expect(sun).toBeTruthy();
+    const entriesPerBotRound = sun.entries / (3 * sun.rounds);
+    expect(entriesPerBotRound).toBeLessThan(14);
+    expect(sun.kos + perStage['pantry-press'].kos + perStage['counter-push'].kos).toBeGreaterThan(0);
+    expect(perStage['pantry-press'].kos + perStage['counter-push'].kos).toBeGreaterThan(0);
   });
 
   it('respects difficulty tuning (HARD reacts faster and aims tighter than EASY)', () => {

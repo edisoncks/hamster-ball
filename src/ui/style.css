@@ -48,6 +48,7 @@ body {
 #game-canvas {
   position: absolute;
   inset: 0;
+  z-index: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -66,6 +67,9 @@ body {
   inset: 0;
   z-index: 2;
   pointer-events: none;
+  /* own compositing layer: keeps DOM text above the WebGL canvas in small
+     viewports with software compositing */
+  transform: translateZ(0);
 }
 
 #ui button,

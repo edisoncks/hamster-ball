@@ -1,13 +1,13 @@
 # AGENTS.md — Hamster Ball implementation reference
 
-This file is the maintainer reference: architecture map, contracts, rendering rules, gameplay systems, tune table, debug hooks and known limitations. It is updated as milestones land.
+Maintainer reference: architecture map, contracts, rendering rules, gameplay systems, final tuning table, debug hooks and known limitations.
 
 ## Stack and commands
 
 - Vite + TypeScript (strict) + Three.js. No UI framework. Runtime dependency: `three`.
-- Dev dependencies: `typescript`, `vite`, `@types/three`, `vitest`, `playwright` (QA only, pinned to 1.64.1 for the cached Chromium build).
-- `npm run dev` / `npm run build` / `npm run preview` / `npm test` / `npm run qa`.
-- Fully offline runtime: no CDN, no remote fonts, no network requests.
+- Dev dependencies: `typescript`, `vite`, `@types/three`, `vitest`, `playwright` (QA only).
+- `npm run dev` / `npm run build` / `npm run preview` / `npm test` / `npm run qa` (`qa` needs a prior `npm run build`).
+- Fully offline runtime: no CDN, no remote fonts, no network requests (enforced by the QA script).
 
 ### Pinned tool versions
 
@@ -29,28 +29,207 @@ All tool versions are exact (no ranges) in their config files:
 ## Architecture map
 
 ```
-index.html            canvas + #ui root + style.css link
-src/main.ts           bootstrap, URL options, debug hook install
-src/app/game.ts       scene wiring, fixed-step loop, screen state machine
-src/core/             config (tuning), math, rng (mulberry32), input, collision helpers, types, visual-quality, roster
-src/actors/hamster/   physics, model (procedural hamster + ball), controller, ai
-src/round/            sim (fixed-step world), scoring, respawn
-src/stages/           stage contract, registry, README, three stage folders
-src/rendering/        palette, materials, effects, camera, environment, props, canvas-textures
-src/audio/            engine (Web Audio graph + mixer), sfx (pure param builders + players), music/ (compiler + songs)
-src/ui/               dom helpers, hud, screens, style.css
-src/mobile/           joystick, rotate-gate
-tests/                Vitest suites
-scripts/qa.mjs        Playwright smoke test + screenshots
-docs/qa/              generated QA screenshots
+index.html               canvas + #ui root + style.css link
+src/main.ts              URL options (?stage, ?seed, ?quality, ?touch, ?qa), bootstrap, debug hook install
+src/app/game.ts          renderer/scene wiring, fixed-step loop, screen state machine, input merge, debug hooks
+src/app/title-scene.ts   title backdrop: turntable + four idling hamster balls + props
+src/core/config.ts       shared tuning numbers, difficulty table, stage ids, rotation, storage keys
+src/core/math.ts         clamp, lerp, damp, easing, 2D vector helpers
+src/core/rng.ts          mulberry32 RNG class (state exposed for snapshots) + seed hashing
+src/core/types.ts        InputState, BallSnapshot, KOCause
+src/core/input.ts        KeyboardState, inputToWorld / worldToInput (camera-relative mapping)
+src/core/collision.ts    circle/rounded-rect SDFs, closest point on segment
+src/core/visual-quality.ts  high/low presets, ?quality / ?touch resolution
+src/core/roster.ts       Nibbles / Biscuit / Mochi / Peanut (colour, icon shape, personality)
+src/actors/hamster/physics.ts    BallState, applyControl (move/slip/dash), collidePair (impulse, stun, lastTouch)
+src/actors/hamster/model.ts      procedural flat-shaded hamster + ball, rolling, counter-rotation, face swaps
+src/actors/hamster/controller.ts PlayerController: keyboard + joystick + dash buffers -> InputState
+src/actors/hamster/ai.ts         BotController: 3 personalities, difficulty tuning, escape simulation
+src/round/sim.ts         MatchSim: fixed-step world, timer ticks, KOs, respawns, standings, snapshots
+src/round/scoring.ts     creditForKO, sortStandings, matchWinner
+src/round/respawn.ts     chooseRespawnPoint
+src/stages/stage.ts      StageLike contract, SimContext, HazardEvent, StageVisual
+src/stages/registry.ts   the only module importing stage folders; createStage(id, seed), listStages()
+src/stages/README.md     stage contract + per-stage summary
+src/stages/pantry-press/ config.ts, hazards.ts (schedule + fixedUpdate), visuals.ts, stage.ts
+src/stages/counter-push/ config.ts, hazards.ts, visuals.ts, stage.ts
+src/stages/sunflower-spin/ config.ts, hazards.ts, visuals.ts, stage.ts
+src/rendering/palette.ts      the limited palette (pure data) + shadeHex/mixHex
+src/rendering/materials.ts    cached flat Lambert + basic materials, shared-material tracking
+src/rendering/canvas-textures.ts  offscreen-canvas floor patterns, blob shadow, stripe pattern
+src/rendering/props.ts        procedural prop factories (jars, cup, spoon, basil, sunflower, ...)
+src/rendering/environment.ts  sky dome (vertex colours) + hemisphere light + shadow-casting sun
+src/rendering/camera.ts       CameraRig: smoothed framing camera, title orbit, shake
+src/rendering/effects.ts      pooled flat-graphic particles (discs, rings, stars, confetti)
+src/rendering/dispose.ts      subtree disposal that skips shared materials
+src/audio/engine.ts       AudioEngine: lazy AudioContext, music/SFX buses, song scheduler, ducking, mute
+src/audio/sfx.ts          pure SFX parameter builders + SfxPlayer synthesis
+src/audio/music/compiler.ts   song format, validation, compilation (pure)
+src/audio/music/songs.ts      five data-only song definitions
+src/ui/dom.ts             DOM/SVG helpers, shape icons, hazard pictograms
+src/ui/hud.ts             HUD: timer, 4 score cards, dash ring, toasts, hint
+src/ui/screens.ts         title, stage intro, countdown, results, help, pause overlays
+src/ui/style.css          Papercraft Toy-Box UI stylesheet (linked from index.html)
+src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH + pause), rotate gate
+tests/                    Vitest suites (8 files, 70 tests)
+scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
+docs/qa/                  43 generated QA screenshots
 ```
 
-*(Filled in as milestones land: exact module responsibilities, contracts, tuning table, debug hooks, known limitations.)*
+## Fixed-step simulation
+
+- `FIXED_DT = 1/60`. `Game` accumulates frame time and runs up to 5 fixed steps per frame; rendering interpolates ball positions with `alpha = accumulator / FIXED_DT`.
+- All timers are integer ticks: round clock (3600 ticks), countdown (180), respawn delay (96), invulnerability (60), dash duration (11 motion ticks), dash cooldown (90), stun (12), KO credit window (180 = 3.0 s, inclusive).
+- Per playing step, in order: (1) timers + respawns, (2) ball–ball collisions in id order (de-overlap, impulse, stun, `lastTouch` refresh for both), (3) player/bot inputs → `applyControl` (dash trigger, accel, slip decay, excess-speed bleed), (4) integrate positions, floor support check, falls (`y < -3.0` queues a KO), (5) `stage.fixedUpdate(dt, t, ctx)`, (6) resolve all queued KOs in ball-id order (credit + score + event), (7) decrement round clock; at 0 → `phase = 'roundOver'` and no further steps.
+- Round ends exactly after 3600 playing ticks. Hazard schedules advance only during play (`t = playTick * FIXED_DT`). Scoring is ignored outside `phase === 'playing'`.
+- KO credit: `creditForKO(lastTouch, ballId, tick)` returns the last *other* ball that touched the victim within the previous 180 ticks. Hazard hits (rams, sweeper arms, floor drag) never write `lastTouch`.
+- Respawn: 96 ticks after elimination, at the spawn point maximizing minimum distance to active rivals (ties → earliest index), with 60 ticks of invulnerability. While invulnerable a ball cannot be eliminated and is clamped inside the floor footprint.
+- Determinism: all gameplay randomness uses seeded `RNG` instances (match, bots, stages). `MatchSim.getSnapshot()` returns JSON-serializable state including `rng.state` and stage hazard state; tests assert identical snapshots for identical seed + inputs.
+
+## Screen state machine (`Game`)
+
+`title → stageIntro → countdown → playing → roundResults → (next stageIntro | matchResults) → title`, with pause/help overlays freezing the sim over `countdown`/`playing`.
+
+- Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`). Enter/Space start a match.
+- Stage intro card: 1.6 s, skippable with any key/click after 0.2 s.
+- Countdown: 3-2-1-GO with beeps (180 ticks), GO banner hides after 0.75 s or when the round ends.
+- Playing: HUD updates each frame; P/Esc pause; H help; R instant restart; M mute; T telemetry. `visibilitychange` auto-pauses.
+- Round results: sorted by round score, next-arena preview, SPACE/click or auto-advance after 3 s.
+- Match results: winner banner or DRAW, final table, REMATCH (resets scores, straight to round 1 countdown) and TITLE.
+- `?stage=<id>` boots straight into a match starting at that stage (countdown, no title/intro); unknown ids fall back to `pantry-press`. `rotationStartingAt` rotates the 6-round order from that stage.
+
+## Stage contract (`StageLike`)
+
+`id, name, blurb, mechanism, accent, spawnPoints, floorContains(x,z), edgeDistance(x,z), isDangerous(x,z,t), fixedUpdate(dt,t,ctx), createVisual(scene,quality), getDebugState()`.
+
+- Stages act on the sim only through `SimContext`: `eliminate(id, cause)`, `setVelocity(id, vx, vz, { cancelDash? })`, `emit(hazardEvent)`, `getBalls()`. Queued eliminations ignore invulnerable, unsupported or already-queued balls.
+- `isDangerous(x, z, t)` is a pure function of play time derived from the precomputed seeded schedule, so AI, hit tests and visuals agree.
+- `createVisual` builds the diorama and returns `{ update(dt, t), dispose() }`. Visual time `t` follows a fractional play-time tick.
+- Stage-specific numbers live in each stage's `config.ts`; `createStage(id, seed)` in `registry.ts` is the only importer of stage folders.
+
+### Stage mechanics (final)
+
+- **Pantry Press** — circular table r = 15 m. 3 crush zones at r = 6.5 m, 120° apart, zone radius 2.2 m. 4.5 s cycle (270 ticks): warn 1.1 s, slam 0.35 s (pin drops y 8 → 0.6, crush test at the end = tick 87), lift 0.6 s. 64-cycle seeded shuffle never repeats a zone. Spawns at r = 9.5 m, 45° offset from zones.
+- **Counter Push** — rounded square 30×30 m, corner radius 3 m. 4 rams on the mid-edges (width 6 m, height 0.9 m, reach 10 m). 5.0 s cycle (300 ticks), alternating cycles: N+S, then E+W. Warn 0.8 s, punch 0.3 s (linear sweep; each ball shoved once per ram per cycle to push × 15 m/s, dash cancelled), retract 0.6 s. Hit lane half-width 3.55 m (ram half 3 + ball radius). Spawns at (±8.5, ±8.5).
+- **Sunflower Spin** — round turntable r = 14.5 m. Floor ω = 0.22 rad/s, velocity coupling 1.2 s⁻¹ toward `ω × r` for grounded balls rolling at or below top speed (launched balls keep momentum). Two opposite arms from the hub: length 13 m, thickness 0.6 m, height 0.8 m, ω = 1.05 rad/s. While a ball overlaps the arm rectangle (|perp| ≤ 0.85 m, |s| ≤ 13.55 m) its velocity is forced **every tick** to arm surface velocity + 3 m/s outward along the arm (dash cancelled), so the arm is solid and balls cannot cross the arm line; the `sweep` sound/effect event is throttled to once per 12 ticks per ball. Arms leave a ~0.95 m rim lane around each tip. Spawns at r = 9.5 m, 45° offset from the arms at t = 0.
+
+## Ball physics (final tuning table)
+
+| Metric | Value |
+|---|---|
+| Fixed simulation rate | 60 Hz |
+| Ball radius | 0.55 m |
+| Top speed | 8.5 m/s |
+| Acceleration | 24 m/s² |
+| Rolling resistance (no input, ≤ top speed) | 7 m/s² |
+| Excess speed decay (> top speed, e.g. dash/hit momentum) | 20 m/s² |
+| Lateral slip decay | 8 s⁻¹ |
+| Dash speed / duration / cooldown | 17 m/s / 0.18 s (11 ticks) / 1.5 s from press |
+| Dash collision multiplier | 1.5× |
+| Dash buffer (human input) | 0.12 s |
+| Ball–ball restitution | 0.70 |
+| Heavy-hit stun | 0.2 s (12 ticks) when closing speed > 9 m/s (both balls) |
+| Gravity / kill plane | −22 m/s² / centre y < −3.0 |
+| Round length / countdown | 60 s (3600 ticks) / 3 s (180 ticks) |
+| Respawning delay / invulnerability | 1.6 s (96 ticks) / 1.0 s (60 ticks) |
+| KO credit window | 3.0 s (180 ticks, inclusive) |
+| Match length | 6 rounds, stages 1-2-3-1-2-3 |
+| Stage 1: zones / ring / zone radius | 3 / 6.5 m / 2.2 m |
+| Stage 1: cycle / warn / slam / lift | 4.5 s / 1.1 s / 0.35 s / 0.6 s (pin 8 → 0.6) |
+| Stage 2: cycle / warn / punch / retract | 5.0 s / 0.8 s / 0.3 s / 0.6 s |
+| Stage 2: ram width / reach / shove | 6 m / 10 m / 15 m/s |
+| Stage 3: floor angular speed / coupling | 0.22 rad/s / 1.2 s⁻¹ |
+| Stage 3: sweeper angular speed / arm length / thickness / height | 1.05 rad/s / 13 m / 0.6 m / 0.8 m |
+| Stage 3: arm contact push | surface velocity + 3 m/s outward along the arm |
+| AI reaction time E/N/H | 0.30 / 0.20 / 0.10 s |
+| AI edge margin E/N/H | 1.0 / 1.4 / 1.8 m |
+| AI aim error E/N/H | 0.35 / 0.18 / 0.06 rad |
+| AI lookahead E/N/H | 0.1 / 0.25 / 0.4 s |
+| AI mistake chance E/N/H | 0.12 / 0.05 / 0.01 |
+| Camera FOV / pitch | 42° / 52° |
+| Camera distance | `clamp(23.5 + spread × 1.35, 26, 46)`, target clamped to ±4.5 m |
+| Title orbit | radius 14.2 m, height 6.3 m, 0.12 rad/s |
+| Stage intro / results auto-advance / GO banner / hint | 1.6 s / 3 s / 0.75 s / 10 s |
+| High quality | DPR cap 2, antialias on, shadow map 2048, particles ×1, prop density 1 |
+| Low quality | DPR cap 1.5, budget 1280×720, antialias off, shadow map 1024, blob shadows, particles ×0.45, prop density 0.55 |
+
+## AI (`BotController`)
+
+- Bots return the same `InputState` as the human controller; never touch physics directly. Decisions refresh every `reaction` seconds; the dash flag lasts one tick.
+- Target selection: aggressive → nearest rival; opportunist → rival nearest an edge; cautious → rival near an edge within 13 m, otherwise holds a ring at radius 2.4–4.6 m around the centre (never the hub, where arms always cross).
+- Steering: push from the centre side of the target; otherwise swing around to the inside.
+- Candidate scoring (16 directions): goal alignment, edge penalties at predicted positions, hazard checks at now / +0.08 s / +0.15 s / +0.22 s / +0.35 s / +0.55 s / +0.82 s / +1.1 s using `isDangerous`, plus a stickiness bonus for the previous direction.
+- When currently inside a hazard, a 24-direction forward simulation (1.2 s, real accel/slip/bleed model) picks the earliest safe exit that stays on the floor and does not re-enter; bots commit to it and do not dash.
+- Dash decisions need: cooldown ready, clearly centre-side right now (current radial geometry), aligned, target within ~3.9 m of its predicted position, target near an edge (< 8.5 m) or its exit path outside the floor, and a clear dash corridor ahead (edge margin 0.7, no hazard at arrival time). Opportunist adds reaction-scaled random dashes.
+- Mistakes rotate the chosen direction by 60°–120° with probability `mistake`.
+
+## Rendering rules (Papercraft Toy-Box)
+
+- Flat-shaded `MeshLambertMaterial` everywhere (`flatShading: true`) and unlit `MeshBasicMaterial` for telegraphs/particles. No textures in 3D except procedural canvas floor patterns (wood planks, kitchen tiles, sunflower pattern), the low-quality blob shadow and the stripe pattern helper. No shaders, no post-processing, `NoToneMapping`, sRGB.
+- Palette defined once in `src/rendering/palette.ts`: paper `#FFF3E0`, sky `#BFE3F2`, wood `#D9A066`, terracotta `#E07A5F`, leaf `#7FB069`, sunflower `#F2C14E`, ink `#2D3142`, hazard `#E63946`, dash `#3BCEAC`; ball colours Nibbles `#F4A259`, Biscuit `#E76F51`, Mochi `#F6E7CB`, Peanut `#9C6644`. Stage accents: terracotta (Pantry Press), stone (Counter Push), sunflower (Sunflower Spin).
+- Lighting: one hemisphere light + one shadow-casting directional sun over a gradient sky dome built from vertex colours. Shadow camera ±22 m, shadow map 2048 (high) / 1024 (low). Low quality uses blob shadows under balls.
+- Hamster + ball: 16×10 sphere with transparent tinted material + coloration bands; flat-shaded hamster primitives; the roller group accumulates roll rotation (`ω = |v| / R`), the hamster counter-rotates to stay upright, leans into speed, yaws toward heading, swings limbs in a run cycle, squashes on impacts, and swaps faces (bead eyes → wide eyes near an edge → X eyes on KO).
+- Effects: pooled discs/stars/confetti (billboards) + flat rings + flour puffs; counts scale with quality; reduced-motion trims bursts and disables confetti and camera shake.
+- Camera: smoothed gameplay framing (centroid clamped ±4.5 m, distance adapts to bounding spread), 52° pitch, short decaying shake (events: slams, rams, heavy hits, KOs, sweeps). Title: slow orbit.
+- `#ui` is promoted to its own compositing layer (`transform: translateZ(0)`) so DOM text always renders above the WebGL canvas in small viewports with software compositing.
+
+## Audio
+
+- Lazy `AudioContext` created on the first gesture (pointer/touch/key); master gain → `musicBus` (0.52, ducks to ×0.35 on results/pause/help) + `sfxBus` (0.9); mute persisted under `hamster-ball-mute`.
+- SFX (synthesized in `SfxPlayer`): rolling rumble (looping filtered noise driven by player speed), impact thump (velocity-pitched), dash whoosh, countdown beeps + GO, KO pop + cheer, respawn chime, crusher creak/tick + slam thud, ram hiss + clank, sweep whoosh, turntable hum (two detuned oscillators, lowpass), time-up horn, UI click, winner fanfare.
+- Music: five data-only songs compiled by `compileSong` and played by a look-ahead note scheduler (0.25 s window, 55 ms timer). Voices: oscillator + envelope for pitched notes, noise/oscillator drum voices keyed by MIDI number (36 kick, 37 rim, 38 snare, 42 hat, 45/48/50 toms, 46 open hat).
+- Songs: `title` (Toy-Box Sunrise, 96 bpm), `pantry-press` (Pantry Pizzicato, 112 bpm), `counter-push` (Counter March, 120 bpm), `sunflower-spin` (Sunflower Carousel Waltz, 150 bpm 3/4), `results` (Paper Crown, 100 bpm).
+- `validateSong` checks bpm 40–220, bar/step structure, note ranges 36–96, no note crossing the loop boundary, gain/velocity ranges. SFX parameter builders (`impactParams`, `dashParams`, …) are pure functions.
+
+## Quality, mobile, accessibility
+
+- `?quality=low|high` overrides; otherwise touch devices start low. Low: DPR cap 1.5, drawing-buffer budget 1280×720 (aspect preserved), no antialias, 1024 shadow map, blob shadows, particle scale 0.45, prop density 0.55. Gameplay geometry, colliders and hazard visuals are never removed.
+- Adaptive resolution: scales only the 3D drawing buffer down to 0.6 when frames are slow, and back up slowly; UI and sim timing are unaffected.
+- Mobile: dynamic virtual joystick on the left half (pointer events, dead zone 0.14), DASH button with cooldown ring, pause button, `?touch=1|0` overrides, portrait rotate gate when touch mode is active.
+- Accessibility: distinct icon shapes (star/circle/triangle/square) for colour-blind players, high-contrast ink outlines, focus-visible outlines, `prefers-reduced-motion` disables shake/confetti/idle motion and CSS animations.
+
+## Debug hooks
+
+Installed on `window.__hamsterBall` when `import.meta.env.DEV` or `?qa=1`:
+
+| Hook | Behaviour |
+|---|---|
+| `getDebugState()` | Full JSON snapshot: screen, paused, helpOpen, difficulty, seed, muted, quality, touch, phase, stageId/name, roundIndex, roundTime (s), countdown (s), tick, playTick, rngState, scores, roundScores, balls (pos/vel/flags/timers), stage hazard state. |
+| `teleport(ballId, x, z)` | Moves a ball in XZ and snaps render interpolation. |
+| `setVelocity(ballId, vx, vz)` | Sets horizontal velocity and cancels an active dash. |
+| `forceKO(ballId, cause?)` | Eliminates a living, non-invulnerable ball; credit rules apply while playing. |
+| `setTime(seconds)` | Sets remaining round time (clamped 0–60). |
+| `dash(ballId)` | Starts a dash along the ball's facing if allowed. |
+| `listStages()` | `[{ id, name, blurb, mechanism }]` from the registry. |
+| `startMatch()` | Restarts a fresh match from the boot/default stage, skipping the intro. |
+
+URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|high`, `?touch=1|0`, `?qa=1`. Telemetry overlay: `T`.
+
+## Tests and QA
+
+- Vitest (70 tests, node environment, no DOM): physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute persistence, stage intro skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), canvas pixel-variance checks; saves 43 screenshots to `docs/qa/`.
+- Last QA run: 110/110 checks passed, 43 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 
-- **Integer-tick timing.** Round timer, countdown, invulnerability, dash, stun, respawn and the 3.0 s KO credit window are all counted in fixed ticks (60 Hz) to keep boundary behaviour exact and deterministic. Times exposed to UI/audio are seconds.
-- **Stage schedule is a pure function of time.** Each stage precomputes its hazard schedule from a seeded RNG at construction, so `isDangerous(x, z, t)`, the sim's `fixedUpdate` and the visual all agree without shared mutable state.
-- **`edgeDistance(x, z)` added to the stage contract.** The AI needs the distance to the nearest edge for edge avoidance and spawn selection; each stage computes it analytically (circle or rounded-rectangle SDF).
-- **Rounded 3D look without textures.** All 3D materials are flat-shaded Lambert/Basic. The only canvas textures are the arena floor patterns and the low-quality blob shadow.
-- **No post-processing.** Tone mapping is `NoToneMapping`; colour space is sRGB; the vignette is a CSS overlay.
+- **Integer-tick timing.** All timers and windows are integer ticks (60 Hz) for exact boundaries.
+- **Stage schedule is a pure function of time.** Seeded schedules are precomputed at stage construction (fresh per round), so `isDangerous(x,z,t)`, `fixedUpdate` and visuals agree.
+- **`edgeDistance(x,z)` added to the stage contract.** Each stage computes it analytically (circle or rounded-rectangle SDF) for AI edge avoidance and spawn checks.
+- **Excess speed bleeds at 20 m/s² above top speed.** Dash momentum and knockbacks settle back into the controllable top-speed band instead of sliding 20+ m across the arena; rolling resistance stays 7 m/s² for normal rolling.
+- **Sunflower floor traction applies while rolling (≤ top speed).** Launched balls keep momentum so dash hits can eject rivals on the spinning stage; rolling balls drift tangentially with the floor.
+- **Sweeper arms are solid.** The arm velocity rule is forced on every contact tick (a ball cannot cross the arm line); only the sound/effect event is throttled. Balls can still pass around the arm tips (a ~0.95 m rim lane) and are carried to the rim by the sweep.
+- **Flow timers are render-loop timers.** Stage intro (1.6 s), results auto-advance (3 s) and the GO banner live outside the deterministic sim.
+- **`#ui` gets its own compositing layer** to keep DOM text above the WebGL canvas under software compositing.
+- **Rounded 3D look without textures.** Only procedural canvas floor patterns and the low-quality blob shadow.
+- **No post-processing.** Vignette is a CSS overlay.
+
+## Known limitations
+
+- One human + three bots only; there is no local multiplayer or online play.
+- `localStorage` persists only difficulty and mute; there are no high-score tables.
+- Mobile controls, the rotate gate and `?touch=1` were verified in desktop Chromium at phone-landscape viewport sizes; they were not tested on a physical touch device.
+- Audio is verified structurally (validation/compilation tests, pure builders, zero console errors) — QA runs headless and cannot judge how the mix sounds by ear.
+- QA runs on headless Chromium with software WebGL; real-GPU frame rate at 1080p was not benchmarked.
+- On Sunflower Spin's scripts, hard bots get caught by the sweeping arms roughly 8–9 times per bot-round (arms cross the whole disc); static hazards (crush zones, ram lanes) are avoided to under ~1.1% of alive ticks.
+- During invulnerability a ball is clamped to the floor footprint with its velocity zeroed at the rim, rather than bouncing off.

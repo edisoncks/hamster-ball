@@ -1,52 +1,81 @@
 # Hamster Ball
 
-A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage to score. Rounds last 60 seconds. Six rounds, three stages, one winner.
+A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage or into a hazard to score. Rounds last 60 seconds. Six rounds, three stages, one winner.
 
 Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. No image files, no audio files, no network requests.
 
 ## Quick start
 
 ```bash
-npm install
+npm install        # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests
+npm test           # Vitest unit tests (70 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
+Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
+
 ## How to play
 
-- **Move** — WASD or arrow keys (camera-relative).
-- **Dash** — Space. One burst per press, 1.5 s cooldown. During the dash you hit 1.5× harder.
-- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry** — T.
+- **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
+- **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
+- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T.
 
-Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. If nobody touched it, nobody scores. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability.
+Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 
-Matches are 6 rounds of 60 s. Stages rotate Pantry Press → Counter Push → Sunflower Spin, twice. Highest total wins. Ties are a DRAW.
+Matches are 6 rounds of 60 s. Stages rotate Pantry Press → Counter Push → Sunflower Spin, twice. Highest total wins; a tie is a DRAW.
 
 ## Stages
 
 | Stage | Setting | Mechanism |
 |---|---|---|
-| **Pantry Press** | A round chopping-block table | Three crushing rolling pins drop on a 4.5 s cycle. Watch the red warning ring and the growing shadow. |
-| **Counter Push** | A square stone counter | Piston rams punch in from the edges on a 5 s cycle, alternating north/south and east/west. They shove, they do not crush. |
-| **Sunflower Spin** | A rotating sunflower turntable | The floor spins and drags your ball with it, while two sweeper arms sweep around the hub. |
+| **Pantry Press** | A round chopping-block table (r 15 m) | Three rolling pins crush marked zones (r 6.5 m, radius 2.2 m) on a 4.5 s cycle. Red warning ring for 1.1 s, then the pin slams. |
+| **Counter Push** | A square stone counter (30 × 30 m) | Piston rams punch in from the edges on a 5 s cycle, alternating north/south and east/west. They shove at 15 m/s — body-block rivals into a lane. |
+| **Sunflower Spin** | A rotating sunflower turntable (r 14.5 m) | The floor spins and drags rolling balls tangentially while two sweeper arms circle the hub, shoving anything they touch outward. You can slip around the arm tips at the rim. |
+
+## Hamsters
+
+| Name | Colour | Icon | Style (CPU) |
+|---|---|---|---|
+| **Nibbles** | Amber | Star | You! |
+| **Biscuit** | Orange | Circle | Aggressive: chases the nearest rival, dashes when a push would send it toward an edge. |
+| **Mochi** | Cream | Triangle | Cautious: holds the middle, strong edge avoidance, strikes when a rival is near an edge. |
+| **Peanut** | Hazelnut | Square | Opportunist: hunts the rival nearest an edge, unpredictable dashes. |
+
+Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error, prediction and mistake chance; the choice is saved in `localStorage`.
 
 ## UI and options
 
-- Title: START MATCH, DIFFICULTY (EASY / NORMAL / HARD), HELP, MUTE.
-- URL options: `?stage=<id>` (boot into a stage), `?seed=<n>` (deterministic run), `?quality=low|high`, `?touch=1|0`, `?qa=1` (debug hooks + QA mode).
-- Mobile: play in landscape. A virtual joystick appears on the left half of the screen and a DASH button with a cooldown ring sits at the bottom right.
+- Title: START MATCH, DIFFICULTY (cycles EASY / NORMAL / HARD), HELP, MUTE. Enter or Space starts a match.
+- URL options:
+  - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`).
+  - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
+  - `?quality=low|high` — force a quality preset (touch devices start low).
+  - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
+  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script.
+- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate.
 
-## Controls legend
+## Tips
+
+- A clean dash hit knocks a rival about 9 metres — enough to eject from well inside the rim. Dash from the centre side of your target.
+- Body-checking a rival near the edge walks it outward; you do not need a dash to finish a wobbling opponent.
+- On Pantry Press, watch the pin's growing shadow and leave the zone before the slam; the pin hits at the end of the descent.
+- On Counter Push, rams only shove — they never score by themselves. The point goes to whoever touched the victim last.
+- On Sunflower Spin, the arms are solid: you cannot pass through them, but you can go around the tips or let an arm carry you to the rim.
+
+## Commands and checks
 
 ```
-Move   WASD / Arrow keys      Dash   Space
-Pause  P / Esc                Restart match  R
-Help   H                      Mute   M
+npx tsc --noEmit    # strict typecheck
+npm test            # 70 unit tests (Vitest, no browser needed)
+npm run build       # typecheck + production bundle
+npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```
+
+Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
 
 ## Credits
 
-Built with Vite, TypeScript (strict) and Three.js. All art, audio and code are original and procedural.
+Built with Vite, TypeScript (strict) and Three.js. All art, audio and code are original and procedural. See `AGENTS.md` for the implementation reference and `PLAN.md` for the milestone checklist.

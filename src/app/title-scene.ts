@@ -64,12 +64,12 @@ export class TitleScene {
       obj.rotation.y = rotY;
       this.root.add(obj);
     };
-    place(makeJar(PALETTE.terracotta, PALETTE.ink, 1.7), 0.55, 9.2, 0.4);
-    place(makeJar(PALETTE.leaf, PALETTE.wood, 1.4), 2.5, 10.0, 1.2);
-    place(makeBasil(1.8), 3.9, 9.0, 0.6);
-    place(makeCup(PALETTE.terracotta, 1.5), 5.3, 9.3, 2.2);
-    place(makeSunflower(4.2), 1.5, 10.4, -Math.PI / 2 - 1.5);
-    place(makeSunflower(3.6), 4.6, 10.6, -Math.PI / 2 - 4.6);
+    place(makeJar(PALETTE.terracotta, PALETTE.ink, 1.5), 0.55, 11.4, 0.4);
+    place(makeJar(PALETTE.leaf, PALETTE.wood, 1.3), 2.5, 11.9, 1.2);
+    place(makeBasil(1.7), 3.9, 11.4, 0.6);
+    place(makeCup(PALETTE.terracotta, 1.45), 5.3, 11.6, 2.2);
+    place(makeSunflower(4.0), 1.5, 12.0, -Math.PI / 2 - 1.5);
+    place(makeSunflower(3.4), 4.6, 12.2, -Math.PI / 2 - 4.6);
   }
 
   update(dt: number, reducedMotion: boolean): void {

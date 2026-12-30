@@ -12,8 +12,8 @@ export const SS = {
   armHeight: 0.8,
   armPushOut: 3,
   armStartAngle: 0,
-  /** Minimum ticks between two arm shoves of the same ball. */
-  armRehitTicks: 15,
+  /** Minimum ticks between two sweep sound/effect events for the same ball. */
+  armEventTicks: 12,
 
   hubRadius: 1.1,
   spawnRadius: 9.5,

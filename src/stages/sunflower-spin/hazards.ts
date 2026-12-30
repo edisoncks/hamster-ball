@@ -12,7 +12,7 @@ import { armAxis, SS } from './config';
  * along the arm. Arm hits never write lastTouch.
  */
 export class SunflowerSpinHazards {
-  private lastArmHit: number[] = [-1000, -1000, -1000, -1000];
+  private lastArmEvent: number[] = [-1000, -1000, -1000, -1000];
   private armHits = 0;
 
   isDangerous(x: number, z: number, t: number): boolean {
@@ -38,12 +38,14 @@ export class SunflowerSpinHazards {
       ctx.setVelocity(b.id, b.vx + (vfx - b.vx) * alpha, b.vz + (vfz - b.vz) * alpha);
     }
 
-    // 2. sweeper arm contact
+    // 2. sweeper arm contact: the arm is solid while the ball overlaps it, so
+    // the velocity rule is forced on EVERY tick of contact. A ball therefore
+    // cannot cross the arm line; it is carried around with the arm and slides
+    // outward to the tip. Only the sound/effect event is throttled.
     const tick = Math.round(t * FIXED_HZ);
     const { ux, uz } = armAxis(t);
     for (const b of balls) {
       if (!b.alive || !b.supported) continue;
-      if (tick - this.lastArmHit[b.id] < SS.armRehitTicks) continue;
       const s = b.x * ux + b.z * uz;
       const perp = Math.abs(b.x * uz - b.z * ux);
       if (perp > SS.armThick / 2 + BALL.radius) continue;
@@ -62,13 +64,15 @@ export class SunflowerSpinHazards {
       ctx.setVelocity(b.id, vsx + armDirX * SS.armPushOut, vsz + armDirZ * SS.armPushOut, {
         cancelDash: true,
       });
-      this.lastArmHit[b.id] = tick;
-      this.armHits++;
-      ctx.emit({ type: 'hazard', kind: 'sweep', x: b.x, z: b.z, arm: sign });
+      if (tick - this.lastArmEvent[b.id] >= SS.armEventTicks) {
+        this.lastArmEvent[b.id] = tick;
+        this.armHits++;
+        ctx.emit({ type: 'hazard', kind: 'sweep', x: b.x, z: b.z, arm: sign });
+      }
     }
   }
 
   getDebugState(): Record<string, unknown> {
-    return { lastArmHit: this.lastArmHit.slice(), armHits: this.armHits };
+    return { lastArmEvent: this.lastArmEvent.slice(), armHits: this.armHits };
   }
 }
