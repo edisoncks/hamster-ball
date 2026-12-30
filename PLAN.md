@@ -71,3 +71,4 @@ Milestone checklist. All milestones are complete.
 - [x] GitHub Pages workflow (`.github/workflows/pages.yml`), data-URI favicon, README deployment notes
 - [x] QA gamepad section with a stubbed Gamepad API (116 checks, 44 screenshots)
 - [x] FPS counter toggle (title/pause buttons, F key, persisted) + longer 6 s stage-intro card
+- [x] Fullscreen prompt on touch devices, FULLSCREEN/EXIT buttons, landscape lock attempt + QA checks

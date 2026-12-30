@@ -22,6 +22,13 @@ import { deriveSeed } from '../core/rng';
 import { ROSTER } from '../core/roster';
 import type { InputState } from '../core/types';
 import { resolveQuality, type QualityLevel, type VisualQuality } from '../core/visual-quality';
+import {
+  isFullscreen,
+  isFullscreenSupported,
+  onFullscreenChange,
+  requestFullscreen,
+  toggleFullscreen,
+} from '../mobile/fullscreen';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
 import { CameraRig, type CameraBall } from '../rendering/camera';
 import { Effects } from '../rendering/effects';
@@ -177,6 +184,8 @@ export class Game {
   private readonly adaptive = new AdaptiveResolution();
 
   private readonly reducedMotion: boolean;
+  private readonly fullscreenSupported: boolean;
+  private readonly stopFullscreenWatch: () => void;
   private rafId = 0;
   private disposed = false;
 
@@ -185,6 +194,7 @@ export class Game {
     this.quality = resolveQuality(options.qualityLevel);
     this.difficulty = readStoredDifficulty();
     this.showFps = readStoredFlag(STORAGE_KEYS.fps);
+    this.fullscreenSupported = isFullscreenSupported();
     this.matchStartStage = options.bootStage ?? 'pantry-press';
     this.reducedMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -246,6 +256,10 @@ export class Game {
       onHelp: () => this.toggleHelp(),
       onMute: () => this.toggleMute(),
       onFps: () => this.toggleFps(),
+      onFullscreen: () => {
+        void this.handleFullscreenButton();
+      },
+      onFullscreenDismiss: () => this.dismissFullscreenPrompt(),
       onResume: () => this.togglePause(),
       onQuitToTitle: () => {
         this.audio.click();
@@ -268,6 +282,9 @@ export class Game {
     this.screens.setDifficultyLabel(this.difficulty);
     this.screens.setMuted(this.audio.muted);
     this.screens.setFpsLabel(this.showFps);
+    this.screens.setFullscreenAvailable(this.fullscreenSupported);
+    this.screens.setFullscreenLabel(isFullscreen());
+    this.stopFullscreenWatch = onFullscreenChange(() => this.handleFullscreenChange());
     this.hud = new Hud(options.uiRoot);
 
     this.telemetryEl = document.createElement('pre');
@@ -356,6 +373,7 @@ export class Game {
     window.removeEventListener('touchstart', this.clearPadOnPointer);
     window.removeEventListener('keydown', this.clearPadOnPointer, true);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.stopFullscreenWatch();
     this.keyboard.dispose();
     this.gamepad.dispose();
     this.stageVisual?.dispose();
@@ -416,6 +434,46 @@ export class Game {
     if (!muted) this.audio.click();
   }
 
+  // --- fullscreen -------------------------------------------------------------------------------
+
+  private shouldAskFullscreen(): boolean {
+    if (!this.fullscreenSupported || !this.opts.touchMode || isFullscreen()) return false;
+    try {
+      return localStorage.getItem(STORAGE_KEYS.fullscreenAsk) !== '0';
+    } catch {
+      return true;
+    }
+  }
+
+  private dismissFullscreenPrompt(): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.fullscreenAsk, '0');
+    } catch {
+      /* storage may be unavailable */
+    }
+    this.screens.setFullscreenPrompt(false);
+    this.audio.click();
+  }
+
+  private async handleFullscreenButton(): Promise<void> {
+    this.audio.click();
+    const wasPrompt = this.screens.isFullscreenPromptVisible();
+    this.screens.setFullscreenPrompt(false);
+    if (wasPrompt) await requestFullscreen();
+    else await toggleFullscreen();
+    this.screens.setFullscreenLabel(isFullscreen());
+    this.applySize();
+    this.rotateGate.update(this.opts.touchMode);
+  }
+
+  private handleFullscreenChange(): void {
+    const on = isFullscreen();
+    this.screens.setFullscreenLabel(on);
+    if (on) this.screens.setFullscreenPrompt(false);
+    this.applySize();
+    this.rotateGate.update(this.opts.touchMode);
+  }
+
   private toggleFps(): void {
     this.audio.unlock();
     this.showFps = !this.showFps;
@@ -451,6 +509,7 @@ export class Game {
 
   /** Which on-screen menu (if any) the gamepad can navigate right now. */
   private activeMenuRoot(): HTMLElement | null {
+    if (this.screens.isFullscreenPromptVisible()) return this.screens.fullscreenPrompt;
     if (this.helpOpen || this.screens.isHelpVisible()) return this.screens.helpOverlay;
     if (this.screen === 'title') return this.screens.titleScreen;
     if (this.screen === 'matchResults') return this.screens.matchResults;
@@ -517,7 +576,7 @@ export class Game {
       if (screen === 'stageIntro' && this.introTimer > 0.2) this.skipStageIntro();
     }
     if (gp.pausePressed) {
-      if (screen === 'title' && !this.screens.isHelpVisible()) {
+      if (screen === 'title' && !this.screens.isHelpVisible() && !this.screens.isFullscreenPromptVisible()) {
         this.audio.click();
         this.startMatch(this.matchStartStage, false);
       } else if (screen !== 'stageIntro') {
@@ -578,7 +637,7 @@ export class Game {
   private handleFlowKey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     if (e.code === 'Enter' || e.code === 'Space') {
-      if (this.screen === 'title' && !this.screens.isHelpVisible()) {
+      if (this.screen === 'title' && !this.screens.isHelpVisible() && !this.screens.isFullscreenPromptVisible()) {
         e.preventDefault();
         this.unlockAudio();
         this.audio.click();
@@ -683,6 +742,7 @@ export class Game {
     this.screens.setPause(false);
     this.screens.setHelp(false);
     this.screens.showTitle();
+    this.screens.setFullscreenPrompt(this.shouldAskFullscreen());
     this.hud.hide();
     this.mobile?.hide();
     this.audio.setDuck(false);
@@ -733,6 +793,7 @@ export class Game {
   }
 
   private startMatch(startStage: StageId, skipIntro: boolean): void {
+    this.screens.setFullscreenPrompt(false);
     this.screens.hideTitle();
     this.screens.hideRoundResults();
     this.screens.hideMatchResults();

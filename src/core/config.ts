@@ -90,6 +90,7 @@ export const STORAGE_KEYS = {
   difficulty: 'hamster-ball-difficulty',
   mute: 'hamster-ball-mute',
   fps: 'hamster-ball-fps',
+  fullscreenAsk: 'hamster-ball-fullscreen-ask',
 } as const;
 
 export const CAMERA = {

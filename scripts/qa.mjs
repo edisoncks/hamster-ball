@@ -500,9 +500,52 @@ async function stageRun(browser, quality, stageId) {
 async function mobileRun(browser) {
   console.log('\n=== Mobile preview (?touch=1) ===');
   const { context, page } = await newPage(browser, 'mobile', { width: 844, height: 390 });
+  // deterministic Fullscreen API stub for headless Chromium
+  await page.addInitScript(() => {
+    let fsEl = null;
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsEl, configurable: true });
+    Element.prototype.requestFullscreen = function () {
+      fsEl = this;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+    Document.prototype.exitFullscreen = function () {
+      fsEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+  });
   await page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(500);
+  check(await page.locator('.fullscreen-prompt').isVisible(), 'fullscreen prompt asks on touch devices');
+  check(((await page.textContent('.fullscreen-panel')) ?? '').includes('Play fullscreen?'), 'fullscreen prompt has copy');
+  await shot(page, 'mobile-fullscreen-prompt.png');
+  await page.getByRole('button', { name: 'NOT NOW' }).click();
+  await page.waitForTimeout(200);
+  check(!(await page.locator('.fullscreen-prompt').isVisible()), 'NOT NOW dismisses the fullscreen prompt');
+  check((await page.evaluate(() => localStorage.getItem('hamster-ball-fullscreen-ask'))) === '0', 'fullscreen dismissal is remembered');
+  await page.reload({ waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(450);
+  check(!(await page.locator('.fullscreen-prompt').isVisible()), 'fullscreen prompt stays dismissed after reload');
+  const fsBtn = page.getByRole('button', { name: 'FULLSCREEN' });
+  check(await fsBtn.isVisible(), 'title has a FULLSCREEN button');
+  await fsBtn.click();
+  await page.waitForTimeout(220);
+  check(
+    (await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()) &&
+      (await page.evaluate(() => !!document.fullscreenElement)),
+    'FULLSCREEN button enters fullscreen and relabels to EXIT FULLSCREEN',
+  );
+  await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.waitForTimeout(220);
+  check(
+    (await page.getByRole('button', { name: 'FULLSCREEN' }).isVisible()) &&
+      (await page.evaluate(() => !document.fullscreenElement)),
+    'EXIT FULLSCREEN returns to windowed mode',
+  );
   await shot(page, 'mobile-title.png');
   await page.getByRole('button', { name: 'START MATCH' }).click();
   await waitScreen(page, 'stageIntro');

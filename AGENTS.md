@@ -74,9 +74,10 @@ src/ui/hud.ts             HUD: timer, 4 score cards, dash ring, toasts, hint
 src/ui/screens.ts         title, stage intro, countdown, results, help, pause overlays
 src/ui/style.css          Papercraft Toy-Box UI stylesheet (linked from index.html)
 src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH + pause), rotate gate
+src/mobile/fullscreen.ts  Fullscreen API helpers (request/exit/toggle/change, landscape lock attempt)
 tests/                    Vitest suites (10 files, 84 tests)
 scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
-docs/qa/                  44 generated QA screenshots
+docs/qa/                  45 generated QA screenshots
 .github/workflows/pages.yml  GitHub Pages build + deploy workflow
 ```
 
@@ -94,7 +95,7 @@ docs/qa/                  44 generated QA screenshots
 
 `title → stageIntro → countdown → playing → roundResults → (next stageIntro | matchResults) → title`, with pause/help overlays freezing the sim over `countdown`/`playing`.
 
-- Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`), FPS counter toggle (persisted in `hamster-ball-fps`). Enter/Space start a match.
+- Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`), FPS counter toggle (persisted in `hamster-ball-fps`), FULLSCREEN toggle (when supported). Enter/Space start a match. On touch devices a "Play fullscreen?" prompt (dismissal persisted in `hamster-ball-fullscreen-ask`) is shown above the title until answered; it is included in the gamepad menu-navigation roots.
 - Gamepad (polled once per frame in `Game.pollGamepad`): in play left stick / D-pad → `PlayerController.setGamepad`; A or RT → dash (edge, same 0.12 s buffer as touch/Space); Start = start match on title, skip intro, pause/resume. Menus (title, help, pause, match results) are navigable: stick / D-pad moves a `.pad-focus` highlight over the visible buttons (with 380 ms/170 ms stick repeat), A confirms the highlighted button, B goes back (closes help, resumes from pause). A confirm never also buffers a dash. The screen is captured at entry so one press never triggers two actions.
 - Stage intro card: 6 s, skippable with any key/click after 0.2 s.
 - Countdown: 3-2-1-GO with beeps (180 ticks), GO banner hides after 0.75 s or when the round ends.
@@ -190,7 +191,7 @@ docs/qa/                  44 generated QA screenshots
 
 - `?quality=low|high` overrides; otherwise touch devices start low. Low: DPR cap 1.5, drawing-buffer budget 1280×720 (aspect preserved), no antialias, 1024 shadow map, blob shadows, particle scale 0.45, prop density 0.55. Gameplay geometry, colliders and hazard visuals are never removed.
 - Adaptive resolution (`AdaptiveResolution`, pure and unit-tested): scales only the 3D drawing buffer. Uses an exponential moving average of frame time; downscales by 0.15 (min 0.6) only when the average stays above 30 ms (slower than ~33 fps) for 2.5 s, and steps back up by 0.1 (max 1.0) whenever the average stays below 19.5 ms (faster than ~51 fps, which a normal 60 Hz display satisfies) for 3 s. Jitter spikes never accumulate, and stalls longer than 80 ms (tab switches) are ignored. UI and sim timing are unaffected.
-- Mobile: dynamic virtual joystick on the left half (pointer events, dead zone 0.14), DASH button with cooldown ring, pause button, `?touch=1|0` overrides, portrait rotate gate when touch mode is active.
+- Mobile: dynamic virtual joystick on the left half (pointer events, dead zone 0.14), DASH button with cooldown ring, pause button, `?touch=1|0` overrides, portrait rotate gate when touch mode is active. Touch devices get a "Play fullscreen?" prompt on the title (GO FULLSCREEN / NOT NOW; "NOT NOW" is stored in `hamster-ball-fullscreen-ask`); FULLSCREEN / EXIT FULLSCREEN buttons live on the title and pause menus wherever the Fullscreen API is available. Entering fullscreen also attempts `screen.orientation.lock('landscape')` (ignored if unsupported) and re-runs the size and rotate-gate update.
 - Accessibility: distinct icon shapes (star/circle/triangle/square) for colour-blind players, high-contrast ink outlines, focus-visible outlines, `prefers-reduced-motion` disables shake/confetti/idle motion and CSS animations.
 
 ## Debug hooks
@@ -213,8 +214,8 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 ## Tests and QA
 
 - Vitest (84 tests, 10 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, A confirm, B back, Start edge) and `adaptive-resolution.test.ts` (steady 60 Hz holds full resolution, jitter spikes ignored, stalls ignored, sustained slow frames downscale to the 0.6 floor, healthy frames recover to 1.0, hysteresis band does not oscillate) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
-- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 44 screenshots to `docs/qa/`.
-- Last QA run: 154/154 checks passed, 44 screenshots, zero console errors, zero non-local requests.
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` fullscreen prompt + NOT NOW persistence + FULLSCREEN/EXIT toggle with a stubbed Fullscreen API, joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 45 screenshots to `docs/qa/`.
+- Last QA run: 162/162 checks passed, 45 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 

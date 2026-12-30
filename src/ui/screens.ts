@@ -11,6 +11,8 @@ export interface ScreenCallbacks {
   onHelp(): void;
   onMute(): void;
   onFps(): void;
+  onFullscreen(): void;
+  onFullscreenDismiss(): void;
   onResume(): void;
   onQuitToTitle(): void;
   onRematch(): void;
@@ -54,10 +56,12 @@ export class Screens {
   readonly matchResults: HTMLElement;
   readonly helpOverlay: HTMLElement;
   readonly pauseOverlay: HTMLElement;
+  readonly fullscreenPrompt: HTMLElement;
 
   private readonly difficultyBtn: HTMLButtonElement;
   private readonly muteBtns: HTMLButtonElement[] = [];
   private readonly fpsBtns: HTMLButtonElement[] = [];
+  private readonly fullscreenBtns: HTMLButtonElement[] = [];
   private readonly pauseMuteBtn: HTMLButtonElement;
   private readonly titleMuteBtn: HTMLButtonElement;
 
@@ -92,7 +96,10 @@ export class Screens {
     const titleFpsBtn = makeButton('FPS: OFF', 'btn');
     this.fpsBtns.push(titleFpsBtn);
     titleFpsBtn.addEventListener('click', () => cb.onFps());
-    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn, titleFpsBtn);
+    const titleFsBtn = makeButton('FULLSCREEN', 'btn');
+    this.fullscreenBtns.push(titleFsBtn);
+    titleFsBtn.addEventListener('click', () => cb.onFullscreen());
+    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn, titleFpsBtn, titleFsBtn);
     menu.appendChild(btnRow);
 
     const legend = el('div', 'legend');
@@ -171,6 +178,7 @@ export class Screens {
       ['M', 'Mute'],
       ['F', 'Show or hide the FPS counter'],
       ['T', 'Telemetry overlay'],
+      ['Fullscreen', 'Use the FULLSCREEN button on the title or pause menu'],
       ['Gamepad', 'Move: stick / D-pad · Dash: A or RT · Pause: Start · Menus: stick / D-pad, A confirm, B back'],
     ]) {
       const li = el('li', '');
@@ -240,10 +248,29 @@ export class Screens {
     const pauseFpsBtn = makeButton('FPS: OFF', 'btn');
     this.fpsBtns.push(pauseFpsBtn);
     pauseFpsBtn.addEventListener('click', () => cb.onFps());
-    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn, pauseFpsBtn);
+    const pauseFsBtn = makeButton('FULLSCREEN', 'btn');
+    this.fullscreenBtns.push(pauseFsBtn);
+    pauseFsBtn.addEventListener('click', () => cb.onFullscreen());
+    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn, pauseFpsBtn, pauseFsBtn);
     pausePanel.appendChild(pauseBtns);
     this.pauseOverlay.appendChild(pausePanel);
     parent.appendChild(this.pauseOverlay);
+
+    // --- fullscreen prompt (shown on touch devices, remembered if dismissed) ------
+    this.fullscreenPrompt = el('div', 'overlay fullscreen-prompt');
+    this.fullscreenPrompt.hidden = true;
+    const fsPanel = el('div', 'panel fullscreen-panel');
+    fsPanel.appendChild(el('h2', '', 'Play fullscreen?'));
+    fsPanel.appendChild(el('p', 'fullscreen-tip', 'Hide the browser bar and use the whole screen.'));
+    const fsBtns = el('div', 'fullscreen-buttons');
+    const goFsBtn = makeButton('GO FULLSCREEN', 'btn primary');
+    goFsBtn.addEventListener('click', () => cb.onFullscreen());
+    const notNowBtn = makeButton('NOT NOW', 'btn');
+    notNowBtn.addEventListener('click', () => cb.onFullscreenDismiss());
+    fsBtns.append(goFsBtn, notNowBtn);
+    fsPanel.appendChild(fsBtns);
+    this.fullscreenPrompt.appendChild(fsPanel);
+    parent.appendChild(this.fullscreenPrompt);
   }
 
   // --- title ---------------------------------------------------------------
@@ -266,6 +293,23 @@ export class Screens {
 
   setFpsLabel(enabled: boolean): void {
     for (const b of this.fpsBtns) b.textContent = enabled ? 'FPS: ON' : 'FPS: OFF';
+  }
+
+  setFullscreenAvailable(available: boolean): void {
+    for (const b of this.fullscreenBtns) b.hidden = !available;
+    if (!available) this.fullscreenPrompt.hidden = true;
+  }
+
+  setFullscreenLabel(on: boolean): void {
+    for (const b of this.fullscreenBtns) b.textContent = on ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+  }
+
+  setFullscreenPrompt(visible: boolean): void {
+    this.fullscreenPrompt.hidden = !visible;
+  }
+
+  isFullscreenPromptVisible(): boolean {
+    return !this.fullscreenPrompt.hidden;
   }
 
   // --- stage intro -----------------------------------------------------------

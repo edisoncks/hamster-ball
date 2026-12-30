@@ -623,6 +623,37 @@ kbd {
   gap: 10px;
 }
 
+/* ---------- fullscreen prompt ---------- */
+
+.overlay.fullscreen-prompt {
+  z-index: 8;
+}
+
+.fullscreen-panel {
+  width: min(430px, 92vw);
+  text-align: center;
+  animation: card-in 0.2s ease-out;
+}
+
+.fullscreen-panel h2 {
+  margin: 0 0 6px;
+  font-size: 1.55rem;
+  font-weight: 900;
+}
+
+.fullscreen-tip {
+  margin: 0 0 14px;
+  font-weight: 700;
+  color: #6b5a4d;
+}
+
+.fullscreen-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 /* ---------- HUD ---------- */
 
 .hud {
@@ -1252,6 +1283,13 @@ kbd {
   }
   .controls-hint {
     display: none;
+  }
+  .fullscreen-panel h2 {
+    font-size: 1.2rem;
+  }
+  .fullscreen-tip {
+    font-size: 0.8rem;
+    margin-bottom: 8px;
   }
   .results-panel {
     max-height: 96vh;
