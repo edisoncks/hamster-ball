@@ -96,10 +96,12 @@ export const STORAGE_KEYS = {
 export const CAMERA = {
   fov: 42,
   pitchDeg: 52,
-  minDistance: 26,
-  maxDistance: 46,
-  moveDamp: 4.5,
-  distDamp: 2.6,
+  /** Gameplay follow distance behind the player ball (metres). */
+  followDistance: 21.5,
+  /** How far inside the rim the look target stays when following near an edge. */
+  rimInset: 5,
+  /** Smoothing rate of the look target toward the player. */
+  moveDamp: 6.5,
   titleOrbitSpeed: 0.12,
 } as const;
 

@@ -154,7 +154,7 @@ public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root b
 | AI lookahead E/N/H | 0.1 / 0.25 / 0.4 s |
 | AI mistake chance E/N/H | 0.12 / 0.05 / 0.01 |
 | Camera FOV / pitch | 42° / 52° |
-| Camera distance | `clamp(23.5 + spread × 1.35, 26, 46)`, target clamped to ±4.5 m |
+| Camera follow | 21.5 m behind the player ball, look target ≥ 5 m inside the rim, target smoothing 6.5 s⁻¹ |
 | Title orbit | radius 14.2 m, height 6.3 m, 0.12 rad/s |
 | Stage intro / results auto-advance / GO banner / hint | 6 s / 6 s / 0.75 s / 10 s |
 | High quality | DPR cap 2, antialias on, shadow map 2048, particles ×1, prop density 1 |
@@ -177,7 +177,7 @@ public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root b
 - Lighting: one hemisphere light + one shadow-casting directional sun over a gradient sky dome built from vertex colours. Shadow camera ±22 m, shadow map 2048 (high) / 1024 (low). Low quality uses blob shadows under balls.
 - Hamster + gacha capsule: 20×12 translucent roster-tinted clear plastic sphere (opacity 0.28) with a clear snap seam (centre band + two lip rims), two snap tabs, clear pole caps and one unlit gloss highlight; the roller group accumulates roll rotation (`ω = |v| / R`), while the hamster counter-rotates to stay upright, leans into speed, yaws toward heading, swings pivoting limbs in a run cycle, bobs, wiggles ears and tail, blinks about every 3.8 s, squashes on impacts, and swaps faces (big glossy bead eyes with catchlights → wide eyes + open mouth near an edge → X eyes on KO). Design A: round ears with pink inners, cream cheeks + muzzle, pink nose, buck teeth, two whiskers per side, head tuft, cream belly patch and paws.
 - Effects: pooled discs/stars/confetti (billboards) + flat rings + flour puffs; counts scale with quality; reduced-motion trims bursts and disables confetti and camera shake.
-- Camera: smoothed gameplay framing (centroid clamped ±4.5 m, distance adapts to bounding spread), 52° pitch, short decaying shake (events: slams, rams, heavy hits, KOs, sweeps). Title: slow orbit.
+- Camera: smoothed gameplay follow on the player-controlled ball (index 0) at a fixed 21.5 m, 52° pitch; near the rim the look target is pulled inward along the stage `edgeDistance` gradient to stay 5 m inside the edge, so the player sits slightly off-centre and the arena stays framed. Short decaying shake (events: slams, rams, heavy hits, KOs, sweeps). Title: slow orbit.
 - `#ui` is promoted to its own compositing layer (`transform: translateZ(0)`) so DOM text always renders above the WebGL canvas in small viewports with software compositing.
 
 ## Audio
@@ -230,6 +230,7 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **`#ui` gets its own compositing layer** to keep DOM text above the WebGL canvas under software compositing.
 - **Rounded 3D look without textures.** Only procedural canvas floor patterns and the low-quality blob shadow.
 - **No post-processing.** Vignette is a CSS overlay.
+- **Gameplay camera follows the player ball.** Fixed 21.5 m distance behind ball 0 with the target smoothed at 6.5 s⁻¹. When the player is within 5 m of the rim, the look target is pulled inward along the `edgeDistance` gradient (numeric, works for every stage shape) so the player sits off-centre and more of the arena stays in frame. Title orbit and camera shake are unchanged.
 - **Gacha capsule balls + hamster design A.** The outer shell is a clear roster-tinted plastic capsule (clear snap seam with centre band, lip rims, snap tabs, clear pole caps, one gloss highlight) and the hamster has round ears, glossy catchlights, teeth, whiskers, tuft and cream paws with blink/ear/tail idle motion. This is purely visual: the collider radius (0.55 m), physics, sim and all gameplay code are unchanged.
 - **Counter Push rams launch inward.** The visual punch and the shove point the same way: rams sweep inward and balls launch inward at 37 m/s, just above the ram face's ~33 m/s (10 m stroke in 0.3 s) so the ball clears the face. The launch carries a ball ~36 m across the 30 m counter, so a lane hit rings out off the opposite rim, and 37 m/s keeps hit → KO at 1.2–1.8 s, inside the 3 s credit window.
 - **Cursor auto-hide is fullscreen-only and driven by the render loop.** `Game.updateCursorIdle` toggles `html.cursor-idle` (`cursor: none !important` on the document subtree) only while fullscreen, `screen === 'playing'`, not paused and help is closed, after 1.5 s without pointer move/press/wheel. Pause/help/menus/results and windowed play always show the cursor.

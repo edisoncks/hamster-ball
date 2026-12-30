@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CAMERA } from '../core/config';
-import { clamp, damp, TAU } from '../core/math';
+import { damp, TAU } from '../core/math';
 import { RNG } from '../core/rng';
+import type { StageLike } from '../stages/stage';
 
 export interface CameraBall {
   x: number;
@@ -12,9 +13,10 @@ export interface CameraBall {
 }
 
 /**
- * Smoothed gameplay camera: looks down at 52°, frames all active balls with
- * padding and adapts its distance to the bounding spread. Also drives the
- * slow title orbit and short camera shakes.
+ * Smoothed gameplay camera: looks down at 52° and follows the player-controlled
+ * ball at a fixed close distance. Near the rim the look target is pulled inward
+ * along the stage's edge-distance gradient so the player sits slightly off-centre
+ * and the arena stays framed. Also drives the slow title orbit and camera shakes.
  */
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -43,38 +45,31 @@ export class CameraRig {
     this.shakeAmp = Math.min(1.1, Math.max(this.shakeAmp, strength));
   }
 
-  private computeTarget(balls: readonly CameraBall[]): { cx: number; cy: number; cz: number; dist: number } {
-    let n = 0;
-    let cx = 0;
-    let cy = 0;
-    let cz = 0;
-    for (const b of balls) {
-      if (!b.alive) continue;
-      cx += b.x;
-      cy += b.y;
-      cz += b.z;
-      n++;
+  private computeTarget(balls: readonly CameraBall[], stage?: StageLike): { cx: number; cy: number; cz: number; dist: number } {
+    const focus = balls[0];
+    if (!focus) return { cx: 0, cy: 0, cz: 0, dist: CAMERA.followDistance };
+    let cx = focus.x;
+    let cz = focus.z;
+    if (stage) {
+      const edge = stage.edgeDistance(cx, cz);
+      if (edge < CAMERA.rimInset) {
+        // Pull the look target inward along the edge-distance gradient so the
+        // player sits off-centre near the rim and more of the arena stays visible.
+        const eps = 0.25;
+        const gx = stage.edgeDistance(cx + eps, cz) - stage.edgeDistance(cx - eps, cz);
+        const gz = stage.edgeDistance(cx, cz + eps) - stage.edgeDistance(cx, cz - eps);
+        const len = Math.hypot(gx, gz) || 1;
+        const need = CAMERA.rimInset - edge;
+        cx += (gx / len) * need;
+        cz += (gz / len) * need;
+      }
     }
-    if (n === 0) return { cx: 0, cy: 0, cz: 0, dist: 26 };
-    cx /= n;
-    cy /= n;
-    cz /= n;
-    let spread = 0;
-    for (const b of balls) {
-      if (!b.alive) continue;
-      const d = Math.hypot(b.x - cx, b.z - cz);
-      if (d > spread) spread = d;
-    }
-    const dist = clamp(23.5 + spread * 1.35, CAMERA.minDistance, CAMERA.maxDistance);
-    // keep the look target near the arena centre so the diorama stays framed
-    cx = clamp(cx, -4.5, 4.5);
-    cz = clamp(cz, -4.5, 4.5);
-    return { cx, cy, cz, dist };
+    return { cx, cy: 0, cz, dist: CAMERA.followDistance };
   }
 
   /** Place the camera immediately at its gameplay framing (round start). */
-  snapGame(balls: readonly CameraBall[]): void {
-    const t = this.computeTarget(balls);
+  snapGame(balls: readonly CameraBall[], stage?: StageLike): void {
+    const t = this.computeTarget(balls, stage);
     this.tx = t.cx;
     this.ty = 0;
     this.tz = t.cz;
@@ -82,13 +77,13 @@ export class CameraRig {
     this.applyGamePosition(0);
   }
 
-  updateGame(dt: number, balls: readonly CameraBall[]): void {
+  updateGame(dt: number, balls: readonly CameraBall[], stage?: StageLike): void {
     this.time += dt;
-    const t = this.computeTarget(balls);
+    const t = this.computeTarget(balls, stage);
     this.tx = damp(this.tx, t.cx, CAMERA.moveDamp, dt);
     this.ty = damp(this.ty, 0, CAMERA.moveDamp, dt);
     this.tz = damp(this.tz, t.cz, CAMERA.moveDamp, dt);
-    this.dist = damp(this.dist, t.dist, CAMERA.distDamp, dt);
+    this.dist = damp(this.dist, t.dist, 8, dt);
     this.applyGamePosition(dt);
   }
 

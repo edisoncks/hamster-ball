@@ -851,7 +851,7 @@ export class Game {
     this.accumulator = 0;
     this.goHideTimer = 0;
     this.screens.setCountdown(null);
-    this.cameraRig.snapGame(this.cameraBalls());
+    this.cameraRig.snapGame(this.cameraBalls(), this.sim.stage);
     this.player.reset();
     this.sim.clearInputs();
 
@@ -943,7 +943,7 @@ export class Game {
     this.sim.setupRound(nextIndex);
     this.attachStageVisual();
     this.resetViewBalls(true);
-    this.cameraRig.snapGame(this.cameraBalls());
+    this.cameraRig.snapGame(this.cameraBalls(), this.sim.stage);
     this.enterStageIntro();
   }
 
@@ -1229,7 +1229,7 @@ export class Game {
 
     this.effects.update(dt, this.cameraRig.camera);
     if (this.screen === 'playing' || this.screen === 'countdown' || this.screen === 'roundResults') {
-      this.cameraRig.updateGame(dt, this.cameraBalls());
+      this.cameraRig.updateGame(dt, this.cameraBalls(), this.sim.stage);
     }
 
     const playerBall = this.sim.balls[0];
