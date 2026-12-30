@@ -31,7 +31,7 @@ round. Unknown ids fall back to `pantry-press` through `resolveStageId`.
 - **counter-push** — rounded square stone counter, 30 × 30 m, corner radius
   3 m. Four piston rams on the mid-edges (6 m wide, reaching 10 m inward).
   Cycle 5.0 s, alternating N+S (cycle A) and E+W (cycle B): warn 0.8 s, punch
-  0.3 s (shove at 15 m/s), retract 0.6 s.
+  0.3 s (inward launch at 37 m/s toward the opposite edge, dash cancelled), retract 0.6 s.
 - **sunflower-spin** — round turntable, radius 14.5 m, rotating at 0.22 rad/s
   with floor velocity coupling 1.2 s⁻¹. Two opposite sweeper arms (13 m long,
   0.6 m thick, 0.8 m high) rotate at 1.05 rad/s. Arm contact sets velocity to

@@ -35,7 +35,7 @@ Matches are 6 rounds of 60 s. Stages rotate Pantry Press → Counter Push → Su
 | Stage | Setting | Mechanism |
 |---|---|---|
 | **Pantry Press** | A round chopping-block table (r 15 m) | Three rolling pins crush marked zones (r 6.5 m, radius 2.2 m) on a 4.5 s cycle. Red warning ring for 1.1 s, then the pin slams. |
-| **Counter Push** | A square stone counter (30 × 30 m) | Piston rams punch in from the edges on a 5 s cycle, alternating north/south and east/west. They shove at 15 m/s — body-block rivals into a lane. |
+| **Counter Push** | A square stone counter (30 × 30 m) | Piston rams punch in from the edges on a 5 s cycle, alternating north/south and east/west. A hit launches you across the counter at 37 m/s — body-block rivals into a lane. |
 | **Sunflower Spin** | A rotating sunflower turntable (r 14.5 m) | The floor spins and drags rolling balls tangentially while two sweeper arms circle the hub, shoving anything they touch outward. You can slip around the arm tips at the rim. |
 
 ## Hamsters

@@ -12,8 +12,9 @@ export interface RamCycleInfo {
 
 /**
  * Piston-ram hazard machine: every 5 s one axis fires (N+S, then E+W, …).
- * The hit test sweeps the ram front across the lane during the punch window;
- * each ball is shoved once per cycle per ram with velocity = push × 15 m/s.
+ * The hit test sweeps the ram front inward across the lane during the punch
+ * window; each ball is launched once per cycle per ram toward the opposite
+ * edge at 37 m/s (dash cancelled), matching the inward ram stroke.
  */
 export class CounterPushHazards {
   private lastWarnCycle = -1;
@@ -76,7 +77,10 @@ export class CounterPushHazards {
           this.ramHits++;
           const dirX = side === 'E' || side === 'W' ? (side === 'E' ? 1 : -1) : 0;
           const dirZ = side === 'N' || side === 'S' ? (side === 'S' ? 1 : -1) : 0;
-          ctx.setVelocity(b.id, dirX * CP.shoveSpeed, dirZ * CP.shoveSpeed, { cancelDash: true });
+          // Launch inward across the counter: the ball travels ahead of the ram face.
+          const inX = dirX === 0 ? 0 : -dirX;
+          const inZ = dirZ === 0 ? 0 : -dirZ;
+          ctx.setVelocity(b.id, inX * CP.shoveSpeed, inZ * CP.shoveSpeed, { cancelDash: true });
           ctx.emit({ type: 'hazard', kind: 'ram', side, x: b.x, z: b.z });
         }
       }

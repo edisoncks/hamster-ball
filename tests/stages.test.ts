@@ -255,7 +255,7 @@ describe('counter-push hazards', () => {
     expect(h.isDangerous(0, -12, 5.4)).toBe(false);
   });
 
-  it('shoves a ball in the lane once per cycle at exactly 15 m/s outward', () => {
+  it('launches a ball in the lane once per cycle at exactly 37 m/s inward across the counter', () => {
     const h = new CounterPushHazards();
     const balls = makeBalls();
     placeBall(balls[1], 0, -12); // N lane, 3 m in from the edge
@@ -273,12 +273,12 @@ describe('counter-push hazards', () => {
     expect(shoveTick).toBeGreaterThanOrEqual(CP.warnTicks);
     expect(shoveTick).toBeLessThan(CP.activeTicks);
     expect(balls[1].vx).toBe(0);
-    expect(balls[1].vz).toBe(-CP.shoveSpeed);
-    expect(balls[1].dashTicks).toBe(0); // shove cancels an active dash
-    expect(balls[2].vz).toBe(CP.shoveSpeed);
+    expect(balls[1].vz).toBe(CP.shoveSpeed); // N ram punches inward (+Z)
+    expect(balls[1].dashTicks).toBe(0); // launch cancels an active dash
+    expect(balls[2].vz).toBe(-CP.shoveSpeed); // S ram punches inward (-Z)
     const forBall1 = velocityCalls.filter((c) => c.ballId === 1);
     expect(forBall1).toHaveLength(1);
-    expect(forBall1[0]).toMatchObject({ vx: 0, vz: -15, cancelDash: true });
+    expect(forBall1[0]).toMatchObject({ vx: 0, vz: 37, cancelDash: true });
     const ramEvents = events.filter((e) => e.kind === 'ram');
     expect(ramEvents.map((e) => e.side).sort()).toEqual(['N', 'S']);
     expect(events.some((e) => e.kind === 'ramWarn')).toBe(true);
@@ -296,7 +296,7 @@ describe('counter-push hazards', () => {
       holder.time = tick * DT;
       h.fixedUpdate(DT, holder.time, ctx);
     }
-    expect(balls[1].vx).toBe(CP.shoveSpeed);
+    expect(balls[1].vx).toBe(-CP.shoveSpeed); // E ram punches inward (-X)
     expect(balls[1].vz).toBe(0);
     expect(balls[2].vx).toBe(0);
     expect(balls[2].vz).toBe(0);
@@ -312,9 +312,9 @@ describe('counter-push hazards', () => {
     sim.teleport(0, 0, 0);
     sim.teleport(1, 0.95, 0);
     sim.step();
-    // put ball 1 right at the north edge in the lane, ball 0 far away
+    // put ball 1 in the north lane; the punch launches it off the south edge
     sim.teleport(0, -7, 7);
-    sim.teleport(1, 0, -14.6);
+    sim.teleport(1, 0, -10);
     let ko: { ballId: number; by: number | null; cause: string } | null = null;
     for (let i = 0; i < 200 && !ko; i++) {
       sim.step();

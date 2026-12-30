@@ -16,7 +16,7 @@ export function createCounterPush(seed: number): StageLike {
     name: 'Counter Push',
     blurb: 'A stone kitchen counter with four hydraulic piston rams.',
     mechanism:
-      'Every 5 seconds one pair of rams punches in from the edges: first north and south, then east and west. They shove at 15 m/s. Time your dash and body-block rivals into a lane.',
+      'Every 5 seconds one pair of rams punches in from the edges: first north and south, then east and west. A punch launches balls across the counter at 37 m/s. Time your dash and body-block rivals into a lane.',
     accent: PALETTE.stone,
     spawnPoints: SPAWN_POINTS,
     floorContains(x: number, z: number): boolean {

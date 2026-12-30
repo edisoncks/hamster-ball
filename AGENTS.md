@@ -117,7 +117,7 @@ public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root b
 ### Stage mechanics (final)
 
 - **Pantry Press** — circular table r = 15 m. 3 crush zones at r = 6.5 m, 120° apart, zone radius 2.2 m. 4.5 s cycle (270 ticks): warn 1.1 s, slam 0.35 s (pin drops y 8 → 0.6, crush test at the end = tick 87), lift 0.6 s. 64-cycle seeded shuffle never repeats a zone. Spawns at r = 9.5 m, 45° offset from zones.
-- **Counter Push** — rounded square 30×30 m, corner radius 3 m. 4 rams on the mid-edges (width 6 m, height 0.9 m, reach 10 m). 5.0 s cycle (300 ticks), alternating cycles: N+S, then E+W. Warn 0.8 s, punch 0.3 s (linear sweep; each ball shoved once per ram per cycle to push × 15 m/s, dash cancelled), retract 0.6 s. Hit lane half-width 3.55 m (ram half 3 + ball radius). Spawns at (±8.5, ±8.5).
+- **Counter Push** — rounded square 30×30 m, corner radius 3 m. 4 rams on the mid-edges (width 6 m, height 0.9 m, reach 10 m). 5.0 s cycle (300 ticks), alternating cycles: N+S, then E+W. Warn 0.8 s, punch 0.3 s (linear sweep inward; each ball launched once per ram per cycle inward at 37 m/s, dash cancelled; the launch clears the 30 m counter so lane hits ring out off the opposite edge), retract 0.6 s. Hit lane half-width 3.55 m (ram half 3 + ball radius). Spawns at (±8.5, ±8.5).
 - **Sunflower Spin** — round turntable r = 14.5 m. Floor ω = 0.22 rad/s, velocity coupling 1.2 s⁻¹ toward `ω × r` for grounded balls rolling at or below top speed (launched balls keep momentum). Two opposite arms from the hub: length 13 m, thickness 0.6 m, height 0.8 m, ω = 1.05 rad/s. While a ball overlaps the arm rectangle (|perp| ≤ 0.85 m, |s| ≤ 13.55 m) its velocity is forced **every tick** to arm surface velocity + 3 m/s outward along the arm (dash cancelled), so the arm is solid and balls cannot cross the arm line; the `sweep` sound/effect event is throttled to once per 12 ticks per ball. Arms leave a ~0.95 m rim lane around each tip. Spawns at r = 9.5 m, 45° offset from the arms at t = 0.
 
 ## Ball physics (final tuning table)
@@ -144,7 +144,7 @@ public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root b
 | Stage 1: zones / ring / zone radius | 3 / 6.5 m / 2.2 m |
 | Stage 1: cycle / warn / slam / lift | 4.5 s / 1.1 s / 0.35 s / 0.6 s (pin 8 → 0.6) |
 | Stage 2: cycle / warn / punch / retract | 5.0 s / 0.8 s / 0.3 s / 0.6 s |
-| Stage 2: ram width / reach / shove | 6 m / 10 m / 15 m/s |
+| Stage 2: ram width / reach / shove | 6 m / 10 m / 37 m/s inward |
 | Stage 3: floor angular speed / coupling | 0.22 rad/s / 1.2 s⁻¹ |
 | Stage 3: sweeper angular speed / arm length / thickness / height | 1.05 rad/s / 13 m / 0.6 m / 0.8 m |
 | Stage 3: arm contact push | surface velocity + 3 m/s outward along the arm |
@@ -230,6 +230,7 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **`#ui` gets its own compositing layer** to keep DOM text above the WebGL canvas under software compositing.
 - **Rounded 3D look without textures.** Only procedural canvas floor patterns and the low-quality blob shadow.
 - **No post-processing.** Vignette is a CSS overlay.
+- **Counter Push rams launch inward.** The visual punch and the shove point the same way: rams sweep inward and balls launch inward at 37 m/s, just above the ram face's ~33 m/s (10 m stroke in 0.3 s) so the ball clears the face. The launch carries a ball ~36 m across the 30 m counter, so a lane hit rings out off the opposite rim, and 37 m/s keeps hit → KO at 1.2–1.8 s, inside the 3 s credit window.
 - **Cursor auto-hide is fullscreen-only and driven by the render loop.** `Game.updateCursorIdle` toggles `html.cursor-idle` (`cursor: none !important` on the document subtree) only while fullscreen, `screen === 'playing'`, not paused and help is closed, after 1.5 s without pointer move/press/wheel. Pause/help/menus/results and windowed play always show the cursor.
 - **Gamepad support via polling + a pure mapping function.** `mapGamepad` is a pure function tested in Node; `GamepadSource` polls `navigator.getGamepads()` once per frame (standard mapping, 0.16 dead zone, radial scaling, edge-detected buttons). Dash presses share the 0.12 s `PlayerController` buffer. Menu navigation highlights real DOM buttons (`.pad-focus`) and confirms with `button.click()`, so gamepad and mouse/keyboard share one path. No sim changes were needed.
 - **Static hosting on GitHub Pages.** `base: './'` keeps asset URLs relative; the included workflow runs typecheck, tests and build, then deploys `dist/`. A data-URI SVG favicon avoids a `/favicon.ico` 404.

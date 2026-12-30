@@ -423,7 +423,7 @@ async function stageHazardKO(page, stageId, quality) {
       await page.evaluate(() => {
         const d = window.__hamsterBall;
         d.teleport(1, 6, -6);
-        d.teleport(0, 0, -14.1);
+        d.teleport(0, 0, -10.5); // north lane: the punch launches it off the south rim
       });
     } else {
       await page.evaluate(() => {

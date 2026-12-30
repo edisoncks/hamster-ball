@@ -14,7 +14,7 @@ export const CP = {
   ramReach: 10,
   ramHeight: 0.9,
   ramDepth: 1.3,
-  shoveSpeed: 15,
+  shoveSpeed: 37,
 
   /** Half-width of a ram lane for danger checks: half ram + ball radius. */
   laneHalf: BALL.radius + 3,
@@ -33,7 +33,7 @@ export type RamSide = 'N' | 'E' | 'S' | 'W';
 
 export interface SideDef {
   side: RamSide;
-  /** Outward push direction (unit vector). */
+  /** Outward unit vector (ram sits on this edge and punches inward, opposite dir). */
   dirX: number;
   dirZ: number;
 }
