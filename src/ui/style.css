@@ -121,6 +121,19 @@ body {
   outline-offset: 3px;
 }
 
+/* selection highlight driven by the gamepad (d-pad / left stick) */
+.btn.pad-focus {
+  outline: 4px solid var(--sunflower);
+  outline-offset: 3px;
+  transform: translate(-1px, -1px) scale(1.05);
+  box-shadow: 6px 6px 0 var(--ink);
+  background: #fff8ec;
+}
+
+.btn.primary.pad-focus {
+  background: var(--dash);
+}
+
 .btn.primary {
   background: var(--dash);
 }

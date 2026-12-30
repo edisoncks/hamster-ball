@@ -184,12 +184,19 @@ async function desktopRun(browser, quality, full) {
   check(v.variance > 25 && v.mean > 20, `title canvas is not blank (mean ${v.mean.toFixed(0)}, var ${v.variance.toFixed(0)})`);
   await shot(page, `title-${quality}.png`);
 
-  // difficulty cycle + persistence
+  // difficulty cycle + persistence (the first click also unlocks audio)
   const diffBtn = page.getByRole('button', { name: /DIFFICULTY:/ });
   const beforeDiff = await diffBtn.textContent();
   await diffBtn.click();
   const afterDiff = await diffBtn.textContent();
   check(beforeDiff !== afterDiff, `difficulty cycles (${beforeDiff} -> ${afterDiff})`);
+  await page.waitForTimeout(350);
+  const audioTitle = (await getState(page)).audio;
+  check(audioTitle.state === 'running' && audioTitle.song === 'title', `first click unlocks audio and starts the title theme (${audioTitle.state}, ${audioTitle.song})`);
+  const notesBefore = audioTitle.notesScheduled;
+  await page.waitForTimeout(500);
+  const audioTitle2 = (await getState(page)).audio;
+  check(audioTitle2.notesScheduled > notesBefore, 'title theme keeps scheduling notes');
   const storedDiff = await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'));
   check(storedDiff === afterDiff.split(': ')[1], `difficulty persisted in localStorage (${storedDiff})`);
   for (let i = 0; i < 3 && !(await diffBtn.textContent()).includes('NORMAL'); i++) await diffBtn.click();
@@ -221,6 +228,11 @@ async function desktopRun(browser, quality, full) {
   check((await page.locator('.score-card').count()) === 4, 'HUD shows 4 score cards');
   check((await page.textContent('.stage-chip')) === 'Pantry Press', 'HUD shows the stage name');
   check((await page.textContent('.round-chip'))?.includes('ROUND 1 / 6'), 'HUD shows round 1 of 6');
+  const audioStage = (await getState(page)).audio;
+  check(audioStage.state === 'running' && audioStage.song === 'pantry-press', `stage theme plays in the match (${audioStage.song})`);
+  await page.waitForTimeout(500);
+  const audioStage2 = (await getState(page)).audio;
+  check(audioStage2.notesScheduled > audioStage.notesScheduled, 'stage theme keeps scheduling notes');
   await page.waitForTimeout(900);
   v = await canvasVariance(page);
   check(v.variance > 25, `gameplay canvas is not blank (var ${v.variance.toFixed(0)})`);
@@ -374,7 +386,7 @@ async function stageHazardKO(page, stageId, quality) {
         const t = (st.playTick + 16) / 60; // the arm reaches this spot in ~0.27 s
         const phi = 1.05 * t;
         d.teleport(1, 6, -6);
-        d.teleport(0, Math.cos(phi) * 13.9, -Math.sin(phi) * 13.9);
+        d.teleport(0, Math.cos(phi) * 13.2, -Math.sin(phi) * 13.2); // inside arm reach (13.55) and near the rim
       });
     }
 
@@ -566,7 +578,7 @@ async function gamepadRun(browser) {
   await waitGame(page);
   await page.waitForTimeout(500);
 
-  const press = async (index, holdMs = 130) => {
+  const press = async (index, holdMs = 150) => {
     await page.evaluate((i) => {
       const b = window.__fakeGamepad.buttons[i];
       b.pressed = true;
@@ -578,21 +590,83 @@ async function gamepadRun(browser) {
       b.pressed = false;
       b.value = 0;
     }, index);
+    await page.waitForTimeout(130);
   };
+  const focusText = () => page.evaluate(() => document.querySelector('.pad-focus')?.textContent ?? null);
+  const D_RIGHT = 15;
+  const D_DOWN = 13;
+  const D_UP = 12;
+  const D_LEFT = 14;
+  const A = 0;
+  const B = 1;
+  const RT = 7;
+  const START = 9;
 
-  // A on the title screen starts a match.
-  await press(0);
+  // --- title menu navigation ---
+  await press(D_RIGHT);
+  check((await focusText()) === 'DIFFICULTY: NORMAL', `d-pad right highlights DIFFICULTY (${await focusText()})`);
+  await press(A);
+  check((await focusText()) === 'DIFFICULTY: HARD', 'A confirms the highlighted DIFFICULTY button');
+  await press(A);
+  await press(A);
+  check((await focusText()) === 'DIFFICULTY: NORMAL', 'difficulty cycles back to NORMAL');
+  await press(D_RIGHT); // HELP
+  await press(A);
+  await page.waitForTimeout(220);
+  check(await page.locator('.help-overlay').isVisible(), 'A opens the highlighted HELP overlay');
+  await press(B);
+  await page.waitForTimeout(220);
+  check(!(await page.locator('.help-overlay').isVisible()), 'B closes the help overlay');
+  await press(D_RIGHT); // DIFFICULTY
+  await press(D_RIGHT); // HELP
+  await press(D_RIGHT); // MUTE
+  check((await focusText()) === 'MUTE: OFF', `d-pad right reaches MUTE (${await focusText()})`);
+  await press(A);
+  check(
+    (await focusText()) === 'MUTE: ON' && (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '1',
+    'A toggles mute on',
+  );
+  await press(A);
+  check((await focusText()) === 'MUTE: OFF', 'A toggles mute off');
+  await press(D_LEFT); // HELP
+  await press(D_LEFT); // DIFFICULTY
+  await press(D_LEFT); // START MATCH
+  check((await focusText()) === 'START MATCH', `d-pad left returns to START MATCH (${await focusText()})`);
+  await press(A);
   const started = await waitScreen(page, 'stageIntro', 5000).then(() => true).catch(() => false);
-  check(started, 'gamepad A starts a match from the title');
+  check(started, 'gamepad A starts a match from the title menu');
   await page.waitForTimeout(360);
-  // Start skips the stage intro.
-  await press(9);
+  await press(START);
   const counting = await waitScreen(page, 'countdown', 5000).then(() => true).catch(() => false);
   check(counting, 'gamepad Start skips the stage intro');
   await waitScreen(page, 'playing', 14000);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(600);
 
-  // Left stick moves the player.
+  // --- pause menu navigation ---
+  await press(START);
+  await page.waitForTimeout(200);
+  check((await getState(page)).paused, 'gamepad Start pauses');
+  await press(D_DOWN);
+  check((await focusText()) === 'QUIT TO TITLE', `d-pad down highlights QUIT TO TITLE (${await focusText()})`);
+  await press(D_UP);
+  check((await focusText()) === 'RESUME', `d-pad up returns to RESUME (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(200);
+  check(!(await getState(page)).paused, 'A on RESUME resumes the match');
+  await press(START);
+  await page.waitForTimeout(200);
+  await press(B);
+  await page.waitForTimeout(200);
+  check(!(await getState(page)).paused, 'B resumes from the pause menu');
+  await page.waitForTimeout(150);
+  await press(START);
+  await page.waitForTimeout(200);
+  check((await getState(page)).paused, 'gamepad Start pauses again');
+  await press(START);
+  await page.waitForTimeout(200);
+  check(!(await getState(page)).paused, 'gamepad Start resumes');
+
+  // --- gameplay: stick movement and RT dash ---
   await ensureReady(page, [0]);
   const s0 = await getState(page);
   await page.evaluate(() => {
@@ -608,22 +682,11 @@ async function gamepadRun(browser) {
     Math.hypot(s1.balls[0].x - s0.balls[0].x, s1.balls[0].z - s0.balls[0].z) > 0.5,
     'left stick moves the player ball',
   );
-
-  // RT dashes (edge-triggered).
   await ensureReady(page, [0]);
-  await press(7);
+  await press(RT);
   await page.waitForTimeout(140);
   const s2 = await getState(page);
   check(s2.balls[0].dashCooldown > 0.4, 'gamepad RT dashes');
-
-  // Start pauses and resumes.
-  await page.waitForTimeout(200);
-  await press(9);
-  await page.waitForTimeout(180);
-  check((await getState(page)).paused, 'gamepad Start pauses');
-  await press(9);
-  await page.waitForTimeout(180);
-  check(!(await getState(page)).paused, 'gamepad Start resumes');
   await shot(page, 'gamepad-gameplay.png');
   await context.close();
 }

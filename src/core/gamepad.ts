@@ -9,6 +9,7 @@
 export const GAMEPAD = {
   deadzone: 0.16,
   buttonA: 0,
+  buttonB: 1,
   buttonRT: 7,
   buttonStart: 9,
   dpadUp: 12,
@@ -32,6 +33,8 @@ export interface GamepadMapping {
   dashPressed: boolean;
   /** Edge: A went down this poll — confirm on menus. */
   confirmPressed: boolean;
+  /** Edge: B went down this poll — back out of / close a menu. */
+  backPressed: boolean;
   /** Edge: Start went down this poll — pause / start match. */
   pausePressed: boolean;
   /** Edge: any button went down this poll. */
@@ -76,6 +79,7 @@ export function mapGamepad(
       y,
       dashPressed: edge(GAMEPAD.buttonA) || edge(GAMEPAD.buttonRT),
       confirmPressed: edge(GAMEPAD.buttonA),
+      backPressed: edge(GAMEPAD.buttonB),
       pausePressed: edge(GAMEPAD.buttonStart),
       anyPressed,
     },

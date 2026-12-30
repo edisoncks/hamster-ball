@@ -22,7 +22,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
 - **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T.
-- **Gamepad** (standard mapping) — left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses. A also confirms on menus (starts a match, skips the stage intro, advances results).
+- **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses. On menus (title, help, pause, match results): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back (closes help, resumes from pause). Start starts a match on the title, skips intros and pauses/resumes during play.
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 

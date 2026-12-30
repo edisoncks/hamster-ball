@@ -77,6 +77,13 @@ describe('gamepad mapping (pure)', () => {
     expect(noAnalog.dashPressed).toBe(false);
   });
 
+  it('B fires backPressed once per press', () => {
+    const a = mapGamepad(withButtons([GAMEPAD.buttonB]), []);
+    expect(a.mapping).toMatchObject({ backPressed: true, dashPressed: false, confirmPressed: false, pausePressed: false });
+    const b = mapGamepad(withButtons([GAMEPAD.buttonB]), a.buttons);
+    expect(b.mapping!.backPressed).toBe(false);
+  });
+
   it('start fires pausePressed once per press', () => {
     const a = mapGamepad(withButtons([GAMEPAD.buttonStart]), []);
     expect(a.mapping).toMatchObject({ pausePressed: true, dashPressed: false, confirmPressed: false });

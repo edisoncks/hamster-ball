@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AudioEngine, type MusicId } from '../audio/engine';
+import { AudioEngine, type AudioDebugInfo, type MusicId } from '../audio/engine';
 import { HamsterBallModel } from '../actors/hamster/model';
 import { PlayerController } from '../actors/hamster/controller';
 import { createBotControllers, type BotController } from '../actors/hamster/ai';
@@ -14,6 +14,7 @@ import {
   type Difficulty,
   type StageId,
 } from '../core/config';
+import { AdaptiveResolution } from '../core/adaptive-resolution';
 import { GamepadSource } from '../core/gamepad';
 import { KeyboardState } from '../core/input';
 import { clamp, clamp01, lerp } from '../core/math';
@@ -55,6 +56,7 @@ export interface HamsterBallDebugState extends SimDebugState {
   muted: boolean;
   quality: QualityLevel;
   touch: boolean;
+  audio: AudioDebugInfo;
 }
 
 export interface HamsterBallDebug {
@@ -146,6 +148,14 @@ export class Game {
   private goHideTimer = 0;
   private lastCount = 3;
 
+  // gamepad menu navigation (title, help, pause, match results)
+  private padMenuRoot: HTMLElement | null = null;
+  private padMenuButtons: HTMLButtonElement[] = [];
+  private padFocusIndex = 0;
+  private padNavActive = false;
+  private padDirCode = '0,0';
+  private padDirRepeatAt = 0;
+
   private accumulator = 0;
   private lastFrame = 0;
   private telemetryTimer = 0;
@@ -153,9 +163,7 @@ export class Game {
   private fps = 60;
 
   private resScale = 1;
-  private slowAccum = 0;
-  private fastAccum = 0;
-  private frameCount = 0;
+  private readonly adaptive = new AdaptiveResolution();
 
   private readonly reducedMotion: boolean;
   private rafId = 0;
@@ -277,10 +285,19 @@ export class Game {
       this.mobile.hide();
     }
 
-    // unlock audio on the first pointer/touch gesture anywhere
-    const gestureUnlock = (): void => this.unlockAudio();
-    window.addEventListener('pointerdown', gestureUnlock, { passive: true });
-    window.addEventListener('touchstart', gestureUnlock, { passive: true });
+    // Unlock/resume audio on any user gesture. Browsers disagree on which
+    // events count as activation (click/keydown on Safari, pointerdown on
+    // Chrome), so listen to all of them and retry resume on each one.
+    window.addEventListener('pointerdown', this.gestureUnlock, { passive: true });
+    window.addEventListener('pointerup', this.gestureUnlock, { passive: true });
+    window.addEventListener('touchstart', this.gestureUnlock, { passive: true });
+    window.addEventListener('touchend', this.gestureUnlock, { passive: true });
+    window.addEventListener('click', this.gestureUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', this.gestureUnlock, { capture: true, passive: true });
+    // touch / mouse / keyboard input clears the gamepad selection highlight
+    window.addEventListener('pointerdown', this.clearPadOnPointer, { passive: true });
+    window.addEventListener('touchstart', this.clearPadOnPointer, { passive: true });
+    window.addEventListener('keydown', this.clearPadOnPointer, { capture: true, passive: true });
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onResize);
@@ -309,6 +326,15 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);
     window.removeEventListener('keydown', this.handleFlowKey);
+    window.removeEventListener('pointerdown', this.gestureUnlock);
+    window.removeEventListener('pointerup', this.gestureUnlock);
+    window.removeEventListener('touchstart', this.gestureUnlock);
+    window.removeEventListener('touchend', this.gestureUnlock);
+    window.removeEventListener('click', this.gestureUnlock, true);
+    window.removeEventListener('keydown', this.gestureUnlock, true);
+    window.removeEventListener('pointerdown', this.clearPadOnPointer);
+    window.removeEventListener('touchstart', this.clearPadOnPointer);
+    window.removeEventListener('keydown', this.clearPadOnPointer, true);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.keyboard.dispose();
     this.gamepad.dispose();
@@ -346,29 +372,17 @@ export class Game {
   }
 
   private updateAdaptiveResolution(dt: number): void {
-    this.frameCount++;
     this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-4), 0.05);
-    if (dt > 0.03) {
-      this.slowAccum += dt;
-      this.fastAccum = 0;
-    } else if (dt < 0.0145) {
-      this.fastAccum += dt;
-      this.slowAccum = Math.max(0, this.slowAccum - dt * 0.5);
-    }
-    if (this.slowAccum > 2.0 && this.resScale > 0.6) {
-      this.resScale = Math.max(0.6, this.resScale * 0.85);
-      this.slowAccum = 0;
-      this.fastAccum = 0;
-      this.applySize();
-    } else if (this.fastAccum > 5.0 && this.resScale < 1 && this.frameCount > 300) {
-      this.resScale = Math.min(1, this.resScale * 1.08);
-      this.fastAccum = 0;
-      this.slowAccum = 0;
+    if (this.adaptive.update(dt)) {
+      this.resScale = this.adaptive.scale;
       this.applySize();
     }
   }
 
   // --- audio helpers ---------------------------------------------------------------------------
+
+  private readonly gestureUnlock = (): void => this.unlockAudio();
+  private readonly clearPadOnPointer = (): void => this.clearPadFocus();
 
   private unlockAudio(): void {
     this.audio.unlock();
@@ -397,10 +411,63 @@ export class Game {
 
   // --- gamepad ---------------------------------------------------------------------------------
 
+  /** Which on-screen menu (if any) the gamepad can navigate right now. */
+  private activeMenuRoot(): HTMLElement | null {
+    if (this.helpOpen || this.screens.isHelpVisible()) return this.screens.helpOverlay;
+    if (this.screen === 'title') return this.screens.titleScreen;
+    if (this.screen === 'matchResults') return this.screens.matchResults;
+    if (this.paused) return this.screens.pauseOverlay;
+    return null;
+  }
+
+  /** Rebuild the button list when the active menu changes; reset the highlight. */
+  private refreshPadMenu(): void {
+    const root = this.activeMenuRoot();
+    if (root === this.padMenuRoot) return;
+    this.clearPadFocus();
+    this.padMenuRoot = root;
+    this.padMenuButtons = [];
+    this.padFocusIndex = 0;
+    this.padDirCode = '0,0';
+    if (!root) return;
+    for (const b of root.querySelectorAll('button')) {
+      if (b instanceof HTMLButtonElement && !b.disabled && b.offsetParent !== null) {
+        this.padMenuButtons.push(b);
+      }
+    }
+  }
+
+  private padMenuMove(dir: number): void {
+    const n = this.padMenuButtons.length;
+    if (n === 0) return;
+    this.padNavActive = true;
+    this.padFocusIndex = (this.padFocusIndex + dir + n) % n;
+    this.applyPadFocus();
+  }
+
+  private applyPadFocus(): void {
+    for (let i = 0; i < this.padMenuButtons.length; i++) {
+      this.padMenuButtons[i].classList.toggle('pad-focus', this.padNavActive && i === this.padFocusIndex);
+    }
+    const b = this.padMenuButtons[this.padFocusIndex];
+    if (b && this.padNavActive) b.focus({ preventScroll: true });
+  }
+
+  private clearPadFocus(): void {
+    for (const b of this.padMenuButtons) b.classList.remove('pad-focus');
+    this.padNavActive = false;
+  }
+
   /** Poll the first connected gamepad once per frame and apply its edges. */
   private pollGamepad(): void {
     const gp = this.gamepad.poll();
     if (!gp) {
+      if (this.padMenuRoot !== null || this.padMenuButtons.length > 0) {
+        this.clearPadFocus();
+        this.padMenuRoot = null;
+        this.padMenuButtons = [];
+      }
+      this.padDirCode = '0,0';
       this.player.setGamepad(0, 0);
       return;
     }
@@ -419,16 +486,53 @@ export class Game {
         this.handleAction('pause');
       }
     }
-    if (gp.confirmPressed) {
-      if (screen === 'title' && !this.screens.isHelpVisible()) {
-        this.audio.click();
-        this.startMatch(this.matchStartStage, false);
-      } else if (screen === 'roundResults') {
+
+    // --- menu navigation: title, help, pause, match results ---
+    this.refreshPadMenu();
+    const inMenu = this.padMenuRoot !== null && this.padMenuButtons.length > 0;
+    let usedConfirm = false;
+    if (inMenu) {
+      const dx = gp.x > 0.55 ? 1 : gp.x < -0.55 ? -1 : 0;
+      const dy = gp.y > 0.55 ? 1 : gp.y < -0.55 ? -1 : 0;
+      const dir = dx !== 0 ? dx : dy > 0 ? -1 : dy !== 0 ? 1 : 0;
+      const code = `${dx},${dy}`;
+      const now = performance.now();
+      if (code !== this.padDirCode) {
+        this.padDirCode = code;
+        if (dir !== 0) {
+          this.padMenuMove(dir);
+          this.padDirRepeatAt = now + 380;
+        }
+      } else if (dir !== 0 && now >= this.padDirRepeatAt) {
+        this.padMenuMove(dir);
+        this.padDirRepeatAt = now + 170;
+      }
+      if (gp.backPressed) {
+        if (this.helpOpen || this.screens.isHelpVisible()) this.closeHelp();
+        else if (this.paused) this.togglePause();
+      }
+      if (gp.confirmPressed) {
+        usedConfirm = true;
+        const btn = this.padMenuButtons[this.padFocusIndex];
+        if (btn) btn.click();
+      }
+    } else {
+      this.padDirCode = '0,0';
+      if (gp.confirmPressed && screen === 'roundResults') {
+        usedConfirm = true;
         this.advanceFromRoundResults();
       }
     }
-    this.player.setGamepad(gp.x, gp.y);
-    if (gp.dashPressed) this.player.requestDash();
+
+    // movement and dash belong to active gameplay only; a press that confirmed
+    // a menu button must never also buffer a dash
+    const inPlay = this.screen === 'playing' && !this.paused && !this.helpOpen;
+    if (inPlay) {
+      this.player.setGamepad(gp.x, gp.y);
+      if (gp.dashPressed && !usedConfirm) this.player.requestDash();
+    } else {
+      this.player.setGamepad(0, 0);
+    }
   }
 
   // --- input actions ---------------------------------------------------------------------------
@@ -1017,6 +1121,8 @@ export class Game {
     lines.push(`screen ${this.screen}  phase ${s.phase}  paused ${this.paused}`);
     lines.push(`stage ${s.stageId}  round ${s.roundIndex + 1}/${ROUND.roundsPerMatch}  t ${s.roundTime.toFixed(2)}  tick ${s.tick}`);
     lines.push(`seed ${this.opts.seed}  rng ${s.rngState}`);
+    const au = this.audio.getDebugInfo();
+    lines.push(`audio ${au.state}  song ${au.song ?? '-'}  notes ${au.notesScheduled}  muted ${au.muted}`);
     for (const b of s.balls) {
       lines.push(
         `#${b.id} ${b.name.padEnd(7)} (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) v(${b.vx.toFixed(1)}, ${b.vz.toFixed(1)}) ${
@@ -1041,6 +1147,7 @@ export class Game {
         muted: this.audio.muted,
         quality: this.quality.level,
         touch: this.opts.touchMode,
+        audio: this.audio.getDebugInfo(),
       }),
       teleport: (ballId, x, z) => {
         this.sim.teleport(ballId, x, z);

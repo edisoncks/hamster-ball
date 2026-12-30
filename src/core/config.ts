@@ -38,7 +38,7 @@ export const ROUND = {
   invulnerability: 1.0,
   koCreditWindow: 3.0,
   roundsPerMatch: 6,
-  resultsAutoAdvance: 3.0,
+  resultsAutoAdvance: 6.0,
   stageIntroDuration: 1.6,
 } as const;
 

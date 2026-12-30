@@ -6,6 +6,20 @@ import { SfxPlayer, createNoiseBuffer } from './sfx';
 
 export type MusicId = 'title' | 'pantry-press' | 'counter-push' | 'sunflower-spin' | 'results' | null;
 
+export interface AudioDebugInfo {
+  unlocked: boolean;
+  /** AudioContext state: 'none' before unlock, then 'suspended' | 'running' | 'closed' ... */
+  state: string;
+  muted: boolean;
+  song: string | null;
+  /** True while the music look-ahead interval is alive. */
+  scheduler: boolean;
+  /** Total notes handed to the synth so far (grows while music plays). */
+  notesScheduled: number;
+  ctxTime: number;
+  loopStart: number;
+}
+
 const MUSIC_GAIN = 0.52;
 const SFX_GAIN = 0.9;
 const MASTER_GAIN = 0.85;
@@ -41,6 +55,7 @@ export class AudioEngine {
   private mutedFlag: boolean;
   private duck = 1;
   private duckTarget = 1;
+  private notesScheduled = 0;
 
   constructor() {
     this.mutedFlag = readStoredMute();
@@ -54,16 +69,65 @@ export class AudioEngine {
     return this.mutedFlag;
   }
 
+  /** True once the AudioContext is unlocked and actually running. */
+  get running(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running';
+  }
+
+  getDebugInfo(): AudioDebugInfo {
+    return {
+      unlocked: this.ctx !== null,
+      state: this.ctx ? this.ctx.state : 'none',
+      muted: this.mutedFlag,
+      song: this.currentSongId,
+      scheduler: this.musicTimer !== null,
+      notesScheduled: this.notesScheduled,
+      ctxTime: this.ctx ? Math.round(this.ctx.currentTime * 1000) / 1000 : 0,
+      loopStart: Math.round(this.loopStart * 1000) / 1000,
+    };
+  }
+
+  /**
+   * Try to get the context running. Safe to call from any user-gesture handler
+   * and on every gesture: browsers only allow resume() while activation is
+   * active, so a failed attempt is retried by the next gesture.
+   */
+  private tryResume(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running') return;
+    try {
+      const p = ctx.resume() as Promise<void> | undefined;
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {
+      /* some browsers throw synchronously when audio is blocked */
+    }
+  }
+
   /** Create/resume the AudioContext. Call from a user gesture handler. */
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      this.tryResume();
       return;
     }
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const ctx = new AC();
     this.ctx = ctx;
+    // When the browser finally lets audio run (autoplay unlock, or a resume
+    // that only took effect later), start the current song cleanly from the top.
+    ctx.onstatechange = () => {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      const id = this.currentSongId;
+      if (!id) return;
+      if (!this.activeSong || this.musicTimer === null) {
+        this.stopScheduler();
+        this.startScheduler(id);
+      } else {
+        // re-anchor the loop so nothing is scheduled in the past
+        this.loopStart = this.ctx.currentTime + 0.08;
+        this.notePointer = 0;
+      }
+    };
 
     this.master = ctx.createGain();
     this.master.gain.value = this.mutedFlag ? 0 : MASTER_GAIN;
@@ -82,7 +146,7 @@ export class AudioEngine {
     this.sfx.startRolling();
 
     if (this.currentSongId) this.startScheduler(this.currentSongId);
-    if (ctx.state === 'suspended') void ctx.resume();
+    this.tryResume();
   }
 
   setMuted(muted: boolean): void {
@@ -129,6 +193,7 @@ export class AudioEngine {
   }
 
   private startScheduler(id: string): void {
+    this.stopScheduler();
     const ctx = this.ctx;
     if (!ctx) return;
     const song = this.getCompiled(id);
@@ -136,11 +201,20 @@ export class AudioEngine {
     this.activeSong = song;
     this.loopStart = ctx.currentTime + 0.08;
     this.notePointer = 0;
+    // While the context is suspended its clock is frozen; onstatechange starts
+    // ticking as soon as it becomes running.
+    if (ctx.state !== 'running') return;
+    this.beginTicking(id);
+  }
+
+  private beginTicking(id: string): void {
     const tick = (): void => {
       if (!this.ctx || !this.activeSong || this.currentSongId !== id) return;
+      if (this.ctx.state !== 'running') return;
       this.scheduleAhead(this.ctx, this.activeSong);
     };
     tick();
+    if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
     this.musicTimer = window.setInterval(tick, 55);
   }
 
@@ -176,6 +250,7 @@ export class AudioEngine {
   private scheduleNote(ctx: AudioContext, note: CompiledNote, when: number): void {
     const bus = this.musicBus;
     if (!bus) return;
+    this.notesScheduled++;
     const peak = note.gain * note.vel * 0.62;
 
     if (note.wave === 'drum') {
@@ -356,6 +431,7 @@ export class AudioEngine {
     this.stopScheduler();
     this.sfx?.stopRolling();
     this.sfx?.stopHum();
+    if (this.ctx) this.ctx.onstatechange = null;
     void this.ctx?.close();
     this.ctx = null;
   }

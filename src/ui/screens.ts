@@ -1,4 +1,4 @@
-import type { Difficulty } from '../core/config';
+import { ROUND, type Difficulty } from '../core/config';
 import type { StandingRow } from '../round/scoring';
 import type { BallShape } from '../core/roster';
 import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
@@ -98,7 +98,7 @@ export class Screens {
       ['R', 'Restart match'],
       ['H', 'Help'],
       ['M', 'Mute'],
-      ['Gamepad', 'Stick move · A dash'],
+      ['Gamepad', 'Stick move · A dash · D-pad menus'],
     ];
     for (const [key, label] of items) {
       const item = el('span', 'legend-item');
@@ -164,7 +164,7 @@ export class Screens {
       ['H', 'Help'],
       ['M', 'Mute'],
       ['T', 'Telemetry overlay'],
-      ['Gamepad', 'Left stick / D-pad move · A or RT dash · Start pause'],
+      ['Gamepad', 'Move: stick / D-pad · Dash: A or RT · Pause: Start · Menus: stick / D-pad, A confirm, B back'],
     ]) {
       const li = el('li', '');
       li.appendChild(el('kbd', '', k));
@@ -338,7 +338,7 @@ export class Screens {
       nextBox.appendChild(el('div', 'next-label', 'FINAL ROUND — NEXT UP: MATCH RESULTS'));
     }
     this.roundResultsBody.appendChild(nextBox);
-    this.roundResultsBody.appendChild(el('div', 'results-hint', 'SPACE to continue · auto-advances in 3 s'));
+    this.roundResultsBody.appendChild(el('div', 'results-hint', `SPACE or A to continue · auto-advances in ${ROUND.resultsAutoAdvance} s`));
     this.roundResults.hidden = false;
   }
 
