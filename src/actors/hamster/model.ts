@@ -27,7 +27,7 @@ type Vec3 = [number, number, number];
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
-const CAPSULE_OPACITY = 0.26;
+const CAPSULE_OPACITY = 0.28;
 
 interface HamsterColors {
   body: string;
@@ -39,7 +39,7 @@ interface HamsterColors {
   nose: string;
   whisker: string;
   shellTint: string;
-  belt: string;
+  seam: string;
 }
 
 function hamsterColors(profile: BallProfile): HamsterColors {
@@ -52,15 +52,15 @@ function hamsterColors(profile: BallProfile): HamsterColors {
     pink: mixHex(PALETTE.terracotta, PALETTE.paper, 0.45),
     nose: mixHex(PALETTE.terracotta, PALETTE.paper, 0.1),
     whisker: shadeHex(PALETTE.ink, 0.1),
-    shellTint: mixHex(PALETTE.white, profile.color, 0.4),
-    belt: mixHex(profile.color, profile.colorDark, 0.22),
+    shellTint: mixHex(PALETTE.white, profile.color, 0.42),
+    seam: mixHex(PALETTE.white, PALETTE.sky, 0.28),
   };
 }
 
 /**
  * Procedural hamster riding inside a transparent gacha capsule, built only from
- * flat-shaded primitives. The capsule (clear halves, seam belt, snap tabs, pole
- * caps and gloss highlights) rolls with the ball while the hamster counter-rotates
+ * flat-shaded primitives. The capsule (roster-tinted clear halves, clear snap seam
+ * with lip rims and tabs, pole caps and a gloss highlight) rolls with the ball while the hamster counter-rotates
  * to stay upright, yaws toward its heading, leans into speed, runs its legs, blinks,
  * wiggles its ears and swaps faces (glossy bead eyes / wide eyes / X eyes).
  */
@@ -87,6 +87,7 @@ export class HamsterBallModel {
   private readonly tail: THREE.Mesh;
 
   private readonly ballMat: THREE.MeshLambertMaterial;
+  private readonly seamMat: THREE.MeshLambertMaterial;
   private readonly glowMat: THREE.MeshBasicMaterial;
   private readonly shineMat: THREE.MeshBasicMaterial;
   private readonly blob: THREE.Mesh | null = null;
@@ -126,7 +127,7 @@ export class HamsterBallModel {
     this.ownedMaterials.push(this.glowMat, this.shineMat);
 
     // --- gacha capsule shell ---------------------------------------------------
-    // clear plastic halves
+    // clear plastic halves tinted with the roster colour
     this.ballMat = new THREE.MeshLambertMaterial({
       color: c.shellTint,
       transparent: true,
@@ -134,51 +135,60 @@ export class HamsterBallModel {
       depthWrite: false,
       flatShading: true,
     });
-    this.ownedMaterials.push(this.ballMat);
+    this.seamMat = new THREE.MeshLambertMaterial({
+      color: c.seam,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      flatShading: true,
+    });
+    this.ownedMaterials.push(this.ballMat, this.seamMat);
     const shellGeo = this.own(new THREE.SphereGeometry(R, 20, 12));
     const shell = new THREE.Mesh(shellGeo, this.ballMat);
     shell.renderOrder = 2;
     shell.castShadow = !quality.blobShadows;
     this.roller.add(shell);
 
-    // seam belt where the two halves snap together, flanked by thin lip rims
-    const beltGeo = this.own(new THREE.TorusGeometry(R + 0.006, 0.032, 6, 32));
-    const belt = new THREE.Mesh(beltGeo, flatMat(c.belt));
-    belt.rotation.x = Math.PI / 2;
-    belt.castShadow = !quality.blobShadows;
-    this.roller.add(belt);
-
-    const lipY = 0.036;
-    const lipGeo = this.own(new THREE.TorusGeometry(Math.sqrt(R * R - lipY * lipY) + 0.004, 0.012, 5, 28));
+    // clear snap seam where the two halves meet: centre band + two lip rims
+    const band = new THREE.Mesh(this.own(new THREE.TorusGeometry(R + 0.002, 0.015, 6, 32)), this.seamMat);
+    band.rotation.x = Math.PI / 2;
+    band.renderOrder = 2.5;
+    this.roller.add(band);
+    const lipY = 0.032;
+    const lipGeo = this.own(new THREE.TorusGeometry(Math.sqrt(R * R - lipY * lipY) + 0.003, 0.01, 5, 28));
     for (const side of [-1, 1]) {
-      const lip = new THREE.Mesh(lipGeo, flatMat(profile.colorDark));
+      const lip = new THREE.Mesh(lipGeo, this.seamMat);
       lip.position.y = side * lipY;
       lip.rotation.x = Math.PI / 2;
+      lip.renderOrder = 2.5;
       this.roller.add(lip);
     }
 
     // snap tabs on the seam, angled toward the back so the face stays clear
-    const tabGeo = this.own(new THREE.SphereGeometry(0.05, 8, 6));
+    const tabGeo = this.own(new THREE.SphereGeometry(0.045, 8, 6));
     for (const deg of [115, 245]) {
       const a = (deg * Math.PI) / 180;
-      const tab = new THREE.Mesh(tabGeo, flatMat(c.belt));
-      tab.position.set(Math.sin(a) * (R + 0.024), 0, Math.cos(a) * (R + 0.024));
+      const tab = new THREE.Mesh(tabGeo, this.seamMat);
+      tab.position.set(Math.sin(a) * (R + 0.02), 0, Math.cos(a) * (R + 0.02));
       tab.rotation.y = a;
-      tab.scale.set(1.1, 0.8, 0.6);
+      tab.scale.set(1.1, 0.8, 0.55);
+      tab.renderOrder = 2.6;
       this.roller.add(tab);
     }
 
-    // pole caps
-    const topCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.058, 8, 6)), flatMat(c.belt));
+    // clear moulded pole caps
+    const topCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.052, 8, 6)), this.seamMat);
     topCap.position.set(0, R - 0.004, 0);
-    topCap.scale.set(1, 0.5, 1);
+    topCap.scale.set(1, 0.48, 1);
+    topCap.renderOrder = 2.6;
     this.roller.add(topCap);
-    const bottomCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.042, 8, 6)), flatMat(c.belt));
+    const bottomCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.038, 8, 6)), this.seamMat);
     bottomCap.position.set(0, -(R - 0.004), 0);
-    bottomCap.scale.set(1, 0.5, 1);
+    bottomCap.scale.set(1, 0.48, 1);
+    bottomCap.renderOrder = 2.6;
     this.roller.add(bottomCap);
 
-    // glossy plastic highlights (unlit ovals laid tangent to the shell)
+    // glossy plastic highlight (unlit oval laid tangent to the shell)
     const addShine = (dir: THREE.Vector3, geo: THREE.BufferGeometry, scale: Vec3): void => {
       const n = dir.clone().normalize();
       const tx = new THREE.Vector3().crossVectors(UP, n).normalize();
@@ -191,7 +201,6 @@ export class HamsterBallModel {
       this.roller.add(m);
     };
     addShine(new THREE.Vector3(-0.44, 0.62, 0.65), this.own(new THREE.SphereGeometry(0.1, 12, 8)), [0.55, 1.25, 0.07]);
-    addShine(new THREE.Vector3(0.6, -0.02, 0.8), this.own(new THREE.SphereGeometry(0.05, 8, 6)), [0.5, 1.0, 0.12]);
 
     // --- hamster (design A: round & polished) -------------------------------------
     // body + soft cream belly
@@ -446,7 +455,7 @@ export class HamsterBallModel {
     // invulnerability blink
     const blinking = s.invulnerable && Math.floor(this.time * 12) % 2 === 0;
     this.hamster.visible = !blinking;
-    this.ballMat.opacity = s.invulnerable ? (blinking ? 0.08 : 0.32) : CAPSULE_OPACITY;
+    this.ballMat.opacity = s.invulnerable ? (blinking ? 0.08 : 0.34) : CAPSULE_OPACITY;
 
     if (this.blob) {
       this.blob.visible = s.supported && s.alive;
