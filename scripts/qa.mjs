@@ -209,6 +209,28 @@ async function desktopRun(browser, quality, full) {
   check(muteBefore !== muteAfter, `mute toggles and persists (${muteBefore} -> ${muteAfter})`);
   await page.getByRole('button', { name: /MUTE:/ }).click();
 
+  // FPS counter toggle + persistence
+  const fpsBtn = page.getByRole('button', { name: /FPS:/ });
+  check(!(await page.locator('.fps-counter').isVisible()), 'FPS counter hidden by default');
+  await fpsBtn.click();
+  await page.waitForTimeout(350);
+  check((await fpsBtn.textContent()) === 'FPS: ON', 'FPS button toggles on');
+  const fpsText = ((await page.textContent('.fps-counter')) ?? '').trim();
+  check(
+    (await page.locator('.fps-counter').isVisible()) && /^\d+ FPS$/.test(fpsText),
+    `FPS counter shows a value (${fpsText})`,
+  );
+  check((await page.evaluate(() => localStorage.getItem('hamster-ball-fps'))) === '1', 'FPS setting persisted');
+  await fpsBtn.click();
+  await page.waitForTimeout(180);
+  check(!(await page.locator('.fps-counter').isVisible()), 'FPS button toggles off');
+  await page.keyboard.press('KeyF');
+  await page.waitForTimeout(220);
+  check(await page.locator('.fps-counter').isVisible(), 'F key shows the FPS counter');
+  await page.keyboard.press('KeyF');
+  await page.waitForTimeout(220);
+  check(!(await page.locator('.fps-counter').isVisible()), 'F key hides the FPS counter');
+
   // start match -> stage intro -> countdown -> playing
   await page.getByRole('button', { name: 'START MATCH' }).click();
   await waitScreen(page, 'stageIntro');
@@ -216,6 +238,8 @@ async function desktopRun(browser, quality, full) {
   check(await page.locator('.stage-intro').isVisible(), 'stage intro overlay visible');
   check((await page.textContent('.intro-card')).includes('Pantry Press'), 'stage intro names the stage');
   await shot(page, `stage-intro-${quality}.png`);
+  await page.waitForTimeout(1800);
+  check(await page.locator('.stage-intro').isVisible(), 'stage intro stays up long enough to read');
   await page.keyboard.press('KeyX'); // any key skips
   await waitScreen(page, 'countdown');
   await page.waitForTimeout(350);

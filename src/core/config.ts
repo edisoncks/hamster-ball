@@ -39,7 +39,7 @@ export const ROUND = {
   koCreditWindow: 3.0,
   roundsPerMatch: 6,
   resultsAutoAdvance: 6.0,
-  stageIntroDuration: 1.6,
+  stageIntroDuration: 6.0,
 } as const;
 
 export const ROUND_DELAY_TICKS = secondsToTicks(ROUND.respawnDelay);
@@ -89,6 +89,7 @@ export const AI_TUNING: Record<Difficulty, AiTuning> = {
 export const STORAGE_KEYS = {
   difficulty: 'hamster-ball-difficulty',
   mute: 'hamster-ball-mute',
+  fps: 'hamster-ball-fps',
 } as const;
 
 export const CAMERA = {

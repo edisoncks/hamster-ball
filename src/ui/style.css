@@ -848,6 +848,25 @@ kbd {
   opacity: 0;
 }
 
+/* ---------- FPS counter ---------- */
+
+.fps-counter {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  background: rgba(45, 49, 66, 0.82);
+  border-radius: 8px;
+  padding: 5px 8px;
+  pointer-events: none;
+}
+
 /* ---------- telemetry ---------- */
 
 .telemetry {

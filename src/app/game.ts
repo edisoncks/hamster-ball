@@ -97,6 +97,14 @@ function stageHazardIcon(id: StageId): HazardKind {
   }
 }
 
+function readStoredFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function readStoredDifficulty(): Difficulty {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.difficulty);
@@ -160,6 +168,9 @@ export class Game {
   private lastFrame = 0;
   private telemetryTimer = 0;
   private telemetryVisible = false;
+  private showFps: boolean;
+  private readonly fpsEl: HTMLElement;
+  private fpsTextTimer = 0;
   private fps = 60;
 
   private resScale = 1;
@@ -173,6 +184,7 @@ export class Game {
     this.opts = options;
     this.quality = resolveQuality(options.qualityLevel);
     this.difficulty = readStoredDifficulty();
+    this.showFps = readStoredFlag(STORAGE_KEYS.fps);
     this.matchStartStage = options.bootStage ?? 'pantry-press';
     this.reducedMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -233,6 +245,7 @@ export class Game {
       onDifficulty: () => this.cycleDifficulty(),
       onHelp: () => this.toggleHelp(),
       onMute: () => this.toggleMute(),
+      onFps: () => this.toggleFps(),
       onResume: () => this.togglePause(),
       onQuitToTitle: () => {
         this.audio.click();
@@ -254,12 +267,19 @@ export class Game {
     this.screens = new Screens(options.uiRoot, callbacks);
     this.screens.setDifficultyLabel(this.difficulty);
     this.screens.setMuted(this.audio.muted);
+    this.screens.setFpsLabel(this.showFps);
     this.hud = new Hud(options.uiRoot);
 
     this.telemetryEl = document.createElement('pre');
     this.telemetryEl.className = 'telemetry';
     this.telemetryEl.hidden = true;
     options.uiRoot.appendChild(this.telemetryEl);
+
+    this.fpsEl = document.createElement('div');
+    this.fpsEl.className = 'fps-counter';
+    this.fpsEl.hidden = !this.showFps;
+    if (this.showFps) this.fpsEl.textContent = '60 FPS';
+    options.uiRoot.appendChild(this.fpsEl);
 
     this.rotateGate = createRotateGate(document.body);
 
@@ -346,6 +366,7 @@ export class Game {
     this.audio.dispose();
     this.screens.hideTitle();
     this.hud.destroy();
+    this.fpsEl.remove();
     this.mobile?.hide();
     this.rotateGate.el.remove();
     this.renderer.dispose();
@@ -393,6 +414,23 @@ export class Game {
     const muted = this.audio.toggleMute();
     this.screens.setMuted(muted);
     if (!muted) this.audio.click();
+  }
+
+  private toggleFps(): void {
+    this.audio.unlock();
+    this.showFps = !this.showFps;
+    try {
+      localStorage.setItem(STORAGE_KEYS.fps, this.showFps ? '1' : '0');
+    } catch {
+      /* storage may be unavailable */
+    }
+    this.screens.setFpsLabel(this.showFps);
+    this.fpsEl.hidden = !this.showFps;
+    if (this.showFps) {
+      this.fpsTextTimer = 0;
+      this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+    }
+    this.audio.click();
   }
 
   private cycleDifficulty(): void {
@@ -552,7 +590,7 @@ export class Game {
     }
   };
 
-  private handleAction(action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry'): void {
+  private handleAction(action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fps'): void {
     this.unlockAudio();
     switch (action) {
       case 'pause':
@@ -577,6 +615,9 @@ export class Game {
       case 'telemetry':
         this.telemetryVisible = !this.telemetryVisible;
         this.telemetryEl.hidden = !this.telemetryVisible;
+        break;
+      case 'fps':
+        this.toggleFps();
         break;
     }
   }
@@ -1009,6 +1050,13 @@ export class Game {
     if (!Number.isFinite(dt) || dt <= 0) dt = FIXED_DT;
     dt = Math.min(dt, 0.1);
     this.updateAdaptiveResolution(dt);
+    if (this.showFps) {
+      this.fpsTextTimer -= dt;
+      if (this.fpsTextTimer <= 0) {
+        this.fpsTextTimer = 0.25;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+      }
+    }
     this.pollGamepad();
 
     if (this.screen === 'title') {

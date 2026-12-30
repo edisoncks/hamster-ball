@@ -10,6 +10,7 @@ export interface ScreenCallbacks {
   onDifficulty(): void;
   onHelp(): void;
   onMute(): void;
+  onFps(): void;
   onResume(): void;
   onQuitToTitle(): void;
   onRematch(): void;
@@ -56,6 +57,7 @@ export class Screens {
 
   private readonly difficultyBtn: HTMLButtonElement;
   private readonly muteBtns: HTMLButtonElement[] = [];
+  private readonly fpsBtns: HTMLButtonElement[] = [];
   private readonly pauseMuteBtn: HTMLButtonElement;
   private readonly titleMuteBtn: HTMLButtonElement;
 
@@ -87,7 +89,10 @@ export class Screens {
     this.titleMuteBtn = makeButton('MUTE: OFF', 'btn');
     this.muteBtns.push(this.titleMuteBtn);
     this.titleMuteBtn.addEventListener('click', () => cb.onMute());
-    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn);
+    const titleFpsBtn = makeButton('FPS: OFF', 'btn');
+    this.fpsBtns.push(titleFpsBtn);
+    titleFpsBtn.addEventListener('click', () => cb.onFps());
+    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn, titleFpsBtn);
     menu.appendChild(btnRow);
 
     const legend = el('div', 'legend');
@@ -98,6 +103,7 @@ export class Screens {
       ['R', 'Restart match'],
       ['H', 'Help'],
       ['M', 'Mute'],
+      ['F', 'FPS counter'],
       ['Gamepad', 'Stick move · A dash · D-pad menus'],
     ];
     for (const [key, label] of items) {
@@ -163,6 +169,7 @@ export class Screens {
       ['R', 'Restart match'],
       ['H', 'Help'],
       ['M', 'Mute'],
+      ['F', 'Show or hide the FPS counter'],
       ['T', 'Telemetry overlay'],
       ['Gamepad', 'Move: stick / D-pad · Dash: A or RT · Pause: Start · Menus: stick / D-pad, A confirm, B back'],
     ]) {
@@ -230,7 +237,10 @@ export class Screens {
     this.pauseMuteBtn = makeButton('MUTE: OFF', 'btn');
     this.muteBtns.push(this.pauseMuteBtn);
     this.pauseMuteBtn.addEventListener('click', () => cb.onMute());
-    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn);
+    const pauseFpsBtn = makeButton('FPS: OFF', 'btn');
+    this.fpsBtns.push(pauseFpsBtn);
+    pauseFpsBtn.addEventListener('click', () => cb.onFps());
+    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn, pauseFpsBtn);
     pausePanel.appendChild(pauseBtns);
     this.pauseOverlay.appendChild(pausePanel);
     parent.appendChild(this.pauseOverlay);
@@ -254,6 +264,10 @@ export class Screens {
     for (const b of this.muteBtns) b.textContent = muted ? 'MUTE: ON' : 'MUTE: OFF';
   }
 
+  setFpsLabel(enabled: boolean): void {
+    for (const b of this.fpsBtns) b.textContent = enabled ? 'FPS: ON' : 'FPS: OFF';
+  }
+
   // --- stage intro -----------------------------------------------------------
 
   showStageIntro(info: StageIntroInfo): void {
@@ -265,7 +279,7 @@ export class Screens {
     const title = el('h2', 'intro-title', info.stageName);
     const blurb = el('p', 'intro-blurb', info.blurb);
     const mech = el('p', 'intro-mech', info.mechanism);
-    const skip = el('div', 'intro-skip', 'Press any key to continue');
+    const skip = el('div', 'intro-skip', `Press any key to continue · auto-starts in ${ROUND.stageIntroDuration} s`);
     this.introCard.append(badge, iconWrap, title, blurb, mech, skip);
     this.stageIntro.hidden = false;
   }

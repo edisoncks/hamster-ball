@@ -74,7 +74,7 @@ src/ui/hud.ts             HUD: timer, 4 score cards, dash ring, toasts, hint
 src/ui/screens.ts         title, stage intro, countdown, results, help, pause overlays
 src/ui/style.css          Papercraft Toy-Box UI stylesheet (linked from index.html)
 src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH + pause), rotate gate
-tests/                    Vitest suites (10 files, 83 tests)
+tests/                    Vitest suites (10 files, 84 tests)
 scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
 docs/qa/                  44 generated QA screenshots
 .github/workflows/pages.yml  GitHub Pages build + deploy workflow
@@ -94,11 +94,11 @@ docs/qa/                  44 generated QA screenshots
 
 `title → stageIntro → countdown → playing → roundResults → (next stageIntro | matchResults) → title`, with pause/help overlays freezing the sim over `countdown`/`playing`.
 
-- Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`). Enter/Space start a match.
+- Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`), FPS counter toggle (persisted in `hamster-ball-fps`). Enter/Space start a match.
 - Gamepad (polled once per frame in `Game.pollGamepad`): in play left stick / D-pad → `PlayerController.setGamepad`; A or RT → dash (edge, same 0.12 s buffer as touch/Space); Start = start match on title, skip intro, pause/resume. Menus (title, help, pause, match results) are navigable: stick / D-pad moves a `.pad-focus` highlight over the visible buttons (with 380 ms/170 ms stick repeat), A confirms the highlighted button, B goes back (closes help, resumes from pause). A confirm never also buffers a dash. The screen is captured at entry so one press never triggers two actions.
-- Stage intro card: 1.6 s, skippable with any key/click after 0.2 s.
+- Stage intro card: 6 s, skippable with any key/click after 0.2 s.
 - Countdown: 3-2-1-GO with beeps (180 ticks), GO banner hides after 0.75 s or when the round ends.
-- Playing: HUD updates each frame; P/Esc pause; H help; R instant restart; M mute; T telemetry. `visibilitychange` auto-pauses.
+- Playing: HUD updates each frame; P/Esc pause; H help; R instant restart; M mute; F toggles the FPS counter (also on the title and pause menus; persisted); T telemetry. `visibilitychange` auto-pauses. The FPS counter is a small monospace readout in the bottom-left corner, refreshed 4 times per second from the smoothed frame rate.
 - Round results: sorted by round score, next-arena preview, SPACE/click or auto-advance after 3 s.
 - Match results: winner banner or DRAW, final table, REMATCH (resets scores, straight to round 1 countdown) and TITLE.
 - `?stage=<id>` boots straight into a match starting at that stage (countdown, no title/intro); unknown ids fall back to `pantry-press`. `rotationStartingAt` rotates the 6-round order from that stage.
@@ -154,7 +154,7 @@ docs/qa/                  44 generated QA screenshots
 | Camera FOV / pitch | 42° / 52° |
 | Camera distance | `clamp(23.5 + spread × 1.35, 26, 46)`, target clamped to ±4.5 m |
 | Title orbit | radius 14.2 m, height 6.3 m, 0.12 rad/s |
-| Stage intro / results auto-advance / GO banner / hint | 1.6 s / 6 s / 0.75 s / 10 s |
+| Stage intro / results auto-advance / GO banner / hint | 6 s / 6 s / 0.75 s / 10 s |
 | High quality | DPR cap 2, antialias on, shadow map 2048, particles ×1, prop density 1 |
 | Low quality | DPR cap 1.5, budget 1280×720, antialias off, shadow map 1024, blob shadows, particles ×0.45, prop density 0.55 |
 
@@ -212,9 +212,9 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 
 ## Tests and QA
 
-- Vitest (83 tests, 10 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, A confirm, B back, Start edge) and `adaptive-resolution.test.ts` (steady 60 Hz holds full resolution, jitter spikes ignored, stalls ignored, sustained slow frames downscale to the 0.6 floor, healthy frames recover to 1.0, hysteresis band does not oscillate) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
-- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute persistence, title theme unlock + note scheduling, stage intro skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 44 screenshots to `docs/qa/`.
-- Last QA run: 138/138 checks passed, 44 screenshots, zero console errors, zero non-local requests.
+- Vitest (84 tests, 10 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, A confirm, B back, Start edge) and `adaptive-resolution.test.ts` (steady 60 Hz holds full resolution, jitter spikes ignored, stalls ignored, sustained slow frames downscale to the 0.6 floor, healthy frames recover to 1.0, hysteresis band does not oscillate) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 44 screenshots to `docs/qa/`.
+- Last QA run: 154/154 checks passed, 44 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 
@@ -224,7 +224,7 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **Excess speed bleeds at 20 m/s² above top speed.** Dash momentum and knockbacks settle back into the controllable top-speed band instead of sliding 20+ m across the arena; rolling resistance stays 7 m/s² for normal rolling.
 - **Sunflower floor traction applies while rolling (≤ top speed).** Launched balls keep momentum so dash hits can eject rivals on the spinning stage; rolling balls drift tangentially with the floor.
 - **Sweeper arms are solid.** The arm velocity rule is forced on every contact tick (a ball cannot cross the arm line); only the sound/effect event is throttled. Balls can still pass around the arm tips (a ~0.95 m rim lane) and are carried to the rim by the sweep.
-- **Flow timers are render-loop timers.** Stage intro (1.6 s), results auto-advance (6 s) and the GO banner live outside the deterministic sim.
+- **Flow timers are render-loop timers.** Stage intro (6 s), results auto-advance (6 s) and the GO banner live outside the deterministic sim.
 - **`#ui` gets its own compositing layer** to keep DOM text above the WebGL canvas under software compositing.
 - **Rounded 3D look without textures.** Only procedural canvas floor patterns and the low-quality blob shadow.
 - **No post-processing.** Vignette is a CSS overlay.
