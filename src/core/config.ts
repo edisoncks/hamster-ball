@@ -16,6 +16,8 @@ export const BALL = {
   topSpeed: 8.5,
   accel: 24,
   rollingResistance: 7,
+  /** Speeds above top speed (dash momentum, shoves) bleed excess at this rate. */
+  excessSpeedDecay: 20,
   slipDecay: 8,
   dashSpeed: 17,
   dashDuration: 0.18,
@@ -92,8 +94,8 @@ export const STORAGE_KEYS = {
 export const CAMERA = {
   fov: 42,
   pitchDeg: 52,
-  minDistance: 16,
-  maxDistance: 38,
+  minDistance: 26,
+  maxDistance: 46,
   moveDamp: 4.5,
   distDamp: 2.6,
   titleOrbitSpeed: 0.12,

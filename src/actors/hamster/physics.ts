@@ -138,11 +138,11 @@ export function applyControl(ball: BallState, input: InputState, yaw: number, dt
 
     const vPar = ball.vx * ux + ball.vz * uz;
     let newPar: number;
-    if (vPar < BALL.topSpeed) {
-      newPar = Math.min(BALL.topSpeed, vPar + BALL.accel * k * dt);
+    if (vPar > BALL.topSpeed) {
+      // Above top speed (dash momentum, shoves): bleed the excess back to top speed.
+      newPar = Math.max(BALL.topSpeed, vPar - BALL.excessSpeedDecay * dt);
     } else {
-      // Above top speed (dash momentum, shoves): bleed back toward top speed.
-      newPar = Math.max(BALL.topSpeed, vPar - BALL.rollingResistance * dt);
+      newPar = Math.min(BALL.topSpeed, vPar + BALL.accel * k * dt);
     }
     let latX = ball.vx - ux * vPar;
     let latZ = ball.vz - uz * vPar;
@@ -154,10 +154,18 @@ export function applyControl(ball: BallState, input: InputState, yaw: number, dt
   } else {
     const speed = Math.hypot(ball.vx, ball.vz);
     if (speed > 1e-9) {
-      const ns = Math.max(0, speed - BALL.rollingResistance * dt);
-      const s = ns / speed;
-      ball.vx *= s;
-      ball.vz *= s;
+      if (speed > BALL.topSpeed) {
+        // bleed excess impact/dash speed quickly, then roll to a stop normally
+        const ns = Math.max(BALL.topSpeed, speed - BALL.excessSpeedDecay * dt);
+        const s = ns / speed;
+        ball.vx *= s;
+        ball.vz *= s;
+      } else {
+        const ns = Math.max(0, speed - BALL.rollingResistance * dt);
+        const s = ns / speed;
+        ball.vx *= s;
+        ball.vz *= s;
+      }
     }
   }
   return { dashStarted: false };

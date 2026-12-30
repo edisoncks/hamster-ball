@@ -1,0 +1,1012 @@
+import * as THREE from 'three';
+import { AudioEngine, type MusicId } from '../audio/engine';
+import { HamsterBallModel } from '../actors/hamster/model';
+import { PlayerController } from '../actors/hamster/controller';
+import { createBotControllers, type BotController } from '../actors/hamster/ai';
+import {
+  BALL,
+  DIFFICULTIES,
+  FIXED_DT,
+  FIXED_HZ,
+  ROUND,
+  STORAGE_KEYS,
+  rotationStartingAt,
+  type Difficulty,
+  type StageId,
+} from '../core/config';
+import { KeyboardState } from '../core/input';
+import { clamp, clamp01, lerp } from '../core/math';
+import { deriveSeed } from '../core/rng';
+import { ROSTER } from '../core/roster';
+import type { InputState } from '../core/types';
+import { resolveQuality, type QualityLevel, type VisualQuality } from '../core/visual-quality';
+import { createRotateGate, MobileControls } from '../mobile/joystick';
+import { CameraRig, type CameraBall } from '../rendering/camera';
+import { Effects } from '../rendering/effects';
+import { createEnvironment, type EnvironmentRig } from '../rendering/environment';
+import { PALETTE } from '../rendering/palette';
+import { MatchSim, type SimEvent, type SimDebugState } from '../round/sim';
+import { listStages } from '../stages/registry';
+import type { HazardKind } from '../ui/screens';
+import { Hud } from '../ui/hud';
+import { Screens } from '../ui/screens';
+import { TitleScene } from './title-scene';
+
+export type ScreenName = 'title' | 'stageIntro' | 'countdown' | 'playing' | 'roundResults' | 'matchResults';
+
+export interface GameOptions {
+  canvas: HTMLCanvasElement;
+  uiRoot: HTMLElement;
+  seed: number;
+  bootStage: StageId | null;
+  qualityLevel: QualityLevel;
+  touchMode: boolean;
+  qa: boolean;
+  dev: boolean;
+}
+
+export interface HamsterBallDebugState extends SimDebugState {
+  screen: ScreenName;
+  paused: boolean;
+  helpOpen: boolean;
+  difficulty: Difficulty;
+  seed: number;
+  muted: boolean;
+  quality: QualityLevel;
+  touch: boolean;
+}
+
+export interface HamsterBallDebug {
+  getDebugState(): HamsterBallDebugState;
+  teleport(ballId: number, x: number, z: number): void;
+  setVelocity(ballId: number, vx: number, vz: number): void;
+  forceKO(ballId: number, cause?: 'fall' | 'crush' | 'ram' | 'sweep' | 'debug'): boolean;
+  setTime(t: number): void;
+  dash(ballId: number): boolean;
+  listStages(): Array<{ id: string; name: string; blurb: string; mechanism: string }>;
+  startMatch(): void;
+}
+
+declare global {
+  interface Window {
+    __hamsterBall?: HamsterBallDebug;
+  }
+}
+
+interface ViewBall {
+  px: number;
+  py: number;
+  pz: number;
+}
+
+function stageMusic(id: StageId): MusicId {
+  return id;
+}
+
+function stageHazardIcon(id: StageId): HazardKind {
+  switch (id) {
+    case 'pantry-press':
+      return 'pin';
+    case 'counter-push':
+      return 'ram';
+    case 'sunflower-spin':
+      return 'sun';
+  }
+}
+
+function readStoredDifficulty(): Difficulty {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.difficulty);
+    if (raw && (DIFFICULTIES as readonly string[]).includes(raw)) return raw as Difficulty;
+  } catch {
+    /* storage may be unavailable */
+  }
+  return 'NORMAL';
+}
+
+/**
+ * Wires the renderer, scenes, UI, audio and the fixed-step simulation
+ * together, and owns the screen state machine:
+ * title → stageIntro → countdown → playing → roundResults → (next | matchResults) → title.
+ */
+export class Game {
+  private readonly opts: GameOptions;
+  private readonly quality: VisualQuality;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly env: EnvironmentRig;
+  private readonly effects: Effects;
+  private readonly titleScene: TitleScene;
+  private readonly cameraRig: CameraRig;
+
+  private readonly sim: MatchSim;
+  private readonly bots: BotController[];
+  private readonly keyboard: KeyboardState;
+  private readonly player: PlayerController;
+  private readonly audio = new AudioEngine();
+  private readonly screens: Screens;
+  private readonly hud: Hud;
+  private readonly mobile: MobileControls | null = null;
+  private readonly rotateGate: { el: HTMLElement; update(touchMode: boolean): void };
+  private readonly telemetryEl: HTMLElement;
+
+  private readonly models: HamsterBallModel[] = [];
+  private readonly viewBalls: ViewBall[];
+  private stageVisual: { update(dt: number, t: number): void; dispose(): void } | null = null;
+
+  private difficulty: Difficulty;
+  private matchStartStage: StageId;
+  private screen: ScreenName = 'title';
+  private paused = false;
+  private helpOpen = false;
+  private introTimer = 0;
+  private resultsTimer = 0;
+  private goHideTimer = 0;
+  private lastCount = 3;
+
+  private accumulator = 0;
+  private lastFrame = 0;
+  private telemetryTimer = 0;
+  private telemetryVisible = false;
+  private fps = 60;
+
+  private resScale = 1;
+  private slowAccum = 0;
+  private fastAccum = 0;
+  private frameCount = 0;
+
+  private readonly reducedMotion: boolean;
+  private rafId = 0;
+  private disposed = false;
+
+  constructor(options: GameOptions) {
+    this.opts = options;
+    this.quality = resolveQuality(options.qualityLevel);
+    this.difficulty = readStoredDifficulty();
+    this.matchStartStage = options.bootStage ?? 'pantry-press';
+    this.reducedMotion =
+      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // --- renderer ------------------------------------------------------------
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: options.canvas,
+      antialias: this.quality.antialias,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: options.qa,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setPixelRatio(1);
+
+    // --- scenes --------------------------------------------------------------
+    this.env = createEnvironment(this.scene, this.quality);
+    this.effects = new Effects(this.scene, this.quality);
+    this.effects.reducedMotion = this.reducedMotion;
+    this.titleScene = new TitleScene(this.quality);
+    this.cameraRig = new CameraRig(16 / 9);
+    this.cameraRig.reducedMotion = this.reducedMotion;
+
+    // --- sim + actors -------------------------------------------------------------
+    this.sim = new MatchSim({
+      seed: options.seed,
+      stageOrder: rotationStartingAt(this.matchStartStage),
+    });
+    this.bots = createBotControllers(this.difficulty, deriveSeed(options.seed, 'bots'));
+    this.viewBalls = ROSTER.map(() => ({ px: 0, py: BALL.radius, pz: 0 }));
+
+    for (const profile of ROSTER) {
+      const model = new HamsterBallModel(profile, this.quality);
+      model.root.visible = false;
+      this.scene.add(model.root);
+      this.models.push(model);
+    }
+
+    // --- input ------------------------------------------------------------------
+    this.keyboard = new KeyboardState(window);
+    this.player = new PlayerController(this.keyboard);
+    this.keyboard.onAction = (action) => this.handleAction(action);
+    this.keyboard.onAnyKey = () => {
+      this.unlockAudio();
+      if (this.screen === 'stageIntro' && this.introTimer > 0.2) this.skipStageIntro();
+    };
+    window.addEventListener('keydown', this.handleFlowKey);
+
+    // --- UI -----------------------------------------------------------------------
+    const callbacks = {
+      onStart: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      },
+      onDifficulty: () => this.cycleDifficulty(),
+      onHelp: () => this.toggleHelp(),
+      onMute: () => this.toggleMute(),
+      onResume: () => this.togglePause(),
+      onQuitToTitle: () => {
+        this.audio.click();
+        this.quitToTitle();
+      },
+      onRematch: () => {
+        this.audio.click();
+        this.screens.hideMatchResults();
+        this.startMatch(this.matchStartStage, true);
+      },
+      onTitle: () => {
+        this.audio.click();
+        this.quitToTitle();
+      },
+      onCloseHelp: () => this.closeHelp(),
+      onIntroSkip: () => this.skipStageIntro(),
+      onResultsAdvance: () => this.advanceFromRoundResults(),
+    };
+    this.screens = new Screens(options.uiRoot, callbacks);
+    this.screens.setDifficultyLabel(this.difficulty);
+    this.screens.setMuted(this.audio.muted);
+    this.hud = new Hud(options.uiRoot);
+
+    this.telemetryEl = document.createElement('pre');
+    this.telemetryEl.className = 'telemetry';
+    this.telemetryEl.hidden = true;
+    options.uiRoot.appendChild(this.telemetryEl);
+
+    this.rotateGate = createRotateGate(document.body);
+
+    if (options.touchMode) {
+      this.mobile = new MobileControls(
+        options.uiRoot,
+        () => {
+          this.unlockAudio();
+          this.player.requestDash();
+        },
+        () => {
+          this.unlockAudio();
+          this.togglePause();
+        },
+      );
+      this.mobile.hide();
+    }
+
+    // unlock audio on the first pointer/touch gesture anywhere
+    const gestureUnlock = (): void => this.unlockAudio();
+    window.addEventListener('pointerdown', gestureUnlock, { passive: true });
+    window.addEventListener('touchstart', gestureUnlock, { passive: true });
+
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibility);
+
+    this.applySize();
+    this.rotateGate.update(options.touchMode);
+
+    if (options.bootStage) {
+      this.startMatch(options.bootStage, true);
+    } else {
+      this.showTitle();
+    }
+  }
+
+  // --- lifecycle -------------------------------------------------------------------
+
+  start(): void {
+    this.lastFrame = performance.now();
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    window.removeEventListener('keydown', this.handleFlowKey);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.keyboard.dispose();
+    this.stageVisual?.dispose();
+    for (const m of this.models) m.dispose();
+    this.effects.dispose();
+    this.env.dispose();
+    this.titleScene.dispose();
+    this.audio.dispose();
+    this.screens.hideTitle();
+    this.hud.destroy();
+    this.mobile?.hide();
+    this.rotateGate.el.remove();
+    this.renderer.dispose();
+  }
+
+  // --- resize / adaptive resolution --------------------------------------------------------
+
+  private onResize = (): void => {
+    this.applySize();
+    this.rotateGate.update(this.opts.touchMode);
+  };
+
+  private applySize(): void {
+    const cssW = Math.max(1, window.innerWidth);
+    const cssH = Math.max(1, window.innerHeight);
+    let ratio = Math.min(window.devicePixelRatio || 1, this.quality.dprCap) * this.resScale;
+    if (this.quality.pixelBudget) {
+      ratio = Math.min(ratio, this.quality.pixelBudget.width / cssW, this.quality.pixelBudget.height / cssH);
+    }
+    ratio = Math.max(0.25, ratio);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(Math.max(1, Math.round(cssW * ratio)), Math.max(1, Math.round(cssH * ratio)), false);
+    this.cameraRig.resize(cssW / cssH);
+  }
+
+  private updateAdaptiveResolution(dt: number): void {
+    this.frameCount++;
+    this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-4), 0.05);
+    if (dt > 0.03) {
+      this.slowAccum += dt;
+      this.fastAccum = 0;
+    } else if (dt < 0.0145) {
+      this.fastAccum += dt;
+      this.slowAccum = Math.max(0, this.slowAccum - dt * 0.5);
+    }
+    if (this.slowAccum > 2.0 && this.resScale > 0.6) {
+      this.resScale = Math.max(0.6, this.resScale * 0.85);
+      this.slowAccum = 0;
+      this.fastAccum = 0;
+      this.applySize();
+    } else if (this.fastAccum > 5.0 && this.resScale < 1 && this.frameCount > 300) {
+      this.resScale = Math.min(1, this.resScale * 1.08);
+      this.fastAccum = 0;
+      this.slowAccum = 0;
+      this.applySize();
+    }
+  }
+
+  // --- audio helpers ---------------------------------------------------------------------------
+
+  private unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  private toggleMute(): void {
+    this.audio.unlock();
+    const muted = this.audio.toggleMute();
+    this.screens.setMuted(muted);
+    if (!muted) this.audio.click();
+  }
+
+  private cycleDifficulty(): void {
+    this.audio.unlock();
+    const idx = DIFFICULTIES.indexOf(this.difficulty);
+    this.difficulty = DIFFICULTIES[(idx + 1) % DIFFICULTIES.length];
+    try {
+      localStorage.setItem(STORAGE_KEYS.difficulty, this.difficulty);
+    } catch {
+      /* storage may be unavailable */
+    }
+    this.screens.setDifficultyLabel(this.difficulty);
+    for (const bot of this.bots) bot.setDifficulty(this.difficulty);
+    this.audio.click();
+  }
+
+  // --- input actions ---------------------------------------------------------------------------
+
+  private handleFlowKey = (e: KeyboardEvent): void => {
+    if (e.repeat) return;
+    if (e.code === 'Enter' || e.code === 'Space') {
+      if (this.screen === 'title' && !this.screens.isHelpVisible()) {
+        e.preventDefault();
+        this.unlockAudio();
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      } else if (this.screen === 'roundResults') {
+        e.preventDefault();
+        this.advanceFromRoundResults();
+      }
+    }
+  };
+
+  private handleAction(action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry'): void {
+    this.unlockAudio();
+    switch (action) {
+      case 'pause':
+        if (this.helpOpen) {
+          this.closeHelp();
+        } else {
+          this.togglePause();
+        }
+        break;
+      case 'restart':
+        if (this.screen !== 'title') {
+          this.audio.click();
+          this.startMatch(this.matchStartStage, true);
+        }
+        break;
+      case 'mute':
+        this.toggleMute();
+        break;
+      case 'help':
+        this.toggleHelp();
+        break;
+      case 'telemetry':
+        this.telemetryVisible = !this.telemetryVisible;
+        this.telemetryEl.hidden = !this.telemetryVisible;
+        break;
+    }
+  }
+
+  private togglePause(): void {
+    if (this.screen !== 'playing' && this.screen !== 'countdown') return;
+    if (this.helpOpen) return;
+    this.paused = !this.paused;
+    this.screens.setPause(this.paused);
+    this.audio.setDuck(this.paused);
+    this.player.reset();
+    if (this.mobile) this.mobile.setPlaying(!this.paused && this.screen === 'playing');
+    this.audio.click();
+  }
+
+  private toggleHelp(): void {
+    if (this.screen === 'title') {
+      this.screens.setHelp(!this.screens.isHelpVisible());
+      this.audio.click();
+      return;
+    }
+    if (this.paused) return;
+    if (this.screen === 'playing' || this.screen === 'countdown') {
+      this.helpOpen = !this.helpOpen;
+      this.screens.setHelp(this.helpOpen);
+      this.audio.setDuck(this.helpOpen);
+      this.player.reset();
+      if (this.mobile) this.mobile.setPlaying(!this.helpOpen && this.screen === 'playing');
+    } else {
+      this.helpOpen = !this.helpOpen;
+      this.screens.setHelp(this.helpOpen);
+    }
+    this.audio.click();
+  }
+
+  private closeHelp(): void {
+    if (!this.helpOpen && !this.screens.isHelpVisible()) return;
+    this.helpOpen = false;
+    this.screens.setHelp(false);
+    if (this.screen === 'playing' || this.screen === 'countdown') {
+      this.audio.setDuck(false);
+      if (this.mobile) this.mobile.setPlaying(!this.paused && this.screen === 'playing');
+    }
+    this.audio.click();
+  }
+
+  private onVisibility = (): void => {
+    if (document.hidden && this.screen === 'playing' && !this.paused && !this.helpOpen) {
+      this.togglePause();
+    }
+  };
+
+  // --- screen flow ---------------------------------------------------------------------------------
+
+  private showTitle(): void {
+    this.screen = 'title';
+    this.paused = false;
+    this.helpOpen = false;
+    this.screens.hideStageIntro();
+    this.screens.setCountdown(null);
+    this.screens.hideRoundResults();
+    this.screens.hideMatchResults();
+    this.screens.setPause(false);
+    this.screens.setHelp(false);
+    this.screens.showTitle();
+    this.hud.hide();
+    this.mobile?.hide();
+    this.audio.setDuck(false);
+    this.audio.stopHum();
+    this.audio.playMusic('title');
+    this.cameraRig.updateTitle(0);
+  }
+
+  private quitToTitle(): void {
+    this.showTitle();
+  }
+
+  private attachStageVisual(): void {
+    if (this.stageVisual) {
+      this.stageVisual.dispose();
+      this.stageVisual = null;
+    }
+    this.stageVisual = this.sim.stage.createVisual(this.scene, this.quality);
+  }
+
+  private resetViewBalls(snap: boolean): void {
+    for (let i = 0; i < this.sim.balls.length; i++) {
+      const b = this.sim.balls[i];
+      const v = this.viewBalls[i];
+      if (snap) {
+        v.px = b.x;
+        v.py = b.y;
+        v.pz = b.z;
+      }
+    }
+  }
+
+  private cameraBalls(): CameraBall[] {
+    const alpha = clamp01(this.accumulator / FIXED_DT);
+    const out: CameraBall[] = [];
+    for (let i = 0; i < this.sim.balls.length; i++) {
+      const b = this.sim.balls[i];
+      const v = this.viewBalls[i];
+      out.push({
+        x: lerp(v.px, b.x, alpha),
+        y: lerp(v.py, b.y, alpha),
+        z: lerp(v.pz, b.z, alpha),
+        alive: b.alive,
+        supported: b.supported,
+      });
+    }
+    return out;
+  }
+
+  private startMatch(startStage: StageId, skipIntro: boolean): void {
+    this.screens.hideTitle();
+    this.screens.hideRoundResults();
+    this.screens.hideMatchResults();
+    this.screens.setHelp(false);
+    this.screens.setPause(false);
+    this.screens.hideStageIntro();
+    this.paused = false;
+    this.helpOpen = false;
+    this.audio.setDuck(false);
+    this.audio.stopHum();
+
+    this.matchStartStage = startStage;
+    this.sim.stageOrder = rotationStartingAt(startStage);
+    this.sim.resetMatch();
+    for (const bot of this.bots) {
+      bot.setDifficulty(this.difficulty);
+      bot.reset();
+    }
+    this.sim.setupRound(0);
+    this.attachStageVisual();
+    this.resetViewBalls(true);
+    this.accumulator = 0;
+    this.goHideTimer = 0;
+    this.screens.setCountdown(null);
+    this.cameraRig.snapGame(this.cameraBalls());
+    this.player.reset();
+    this.sim.clearInputs();
+
+    if (skipIntro) {
+      this.beginCountdown();
+    } else {
+      this.enterStageIntro();
+    }
+  }
+
+  private enterStageIntro(): void {
+    this.screen = 'stageIntro';
+    this.introTimer = 0;
+    this.hud.hide();
+    this.mobile?.hide();
+    const stage = this.sim.stage;
+    this.screens.showStageIntro({
+      stageName: stage.name,
+      blurb: stage.blurb,
+      mechanism: stage.mechanism,
+      roundIndex: this.sim.roundIndex,
+      roundsTotal: ROUND.roundsPerMatch,
+      accent: stage.accent,
+      icon: stageHazardIcon(stage.id),
+    });
+    this.audio.playMusic(stageMusic(stage.id));
+  }
+
+  private skipStageIntro(): void {
+    if (this.screen !== 'stageIntro') return;
+    this.audio.click();
+    this.beginCountdown();
+  }
+
+  private beginCountdown(): void {
+    this.screen = 'countdown';
+    this.screens.hideStageIntro();
+    this.screens.setPause(false);
+    this.player.reset();
+    this.sim.clearInputs();
+    this.hud.show();
+    this.hud.armHint(10);
+    this.lastCount = 3;
+    this.screens.setCountdown('3');
+    this.audio.countdown(3);
+    this.audio.playMusic(stageMusic(this.sim.stage.id));
+    this.audio.setDuck(false);
+    if (this.sim.stage.id === 'sunflower-spin') this.audio.startHum();
+    this.resetViewBalls(true);
+  }
+
+  private enterRoundResults(): void {
+    this.screen = 'roundResults';
+    this.resultsTimer = 0;
+    this.player.reset();
+    this.mobile?.setPlaying(false);
+    this.audio.horn();
+    this.audio.stopHum();
+    this.audio.setDuck(true);
+    const nextIndex = this.sim.roundIndex + 1;
+    let nextStage: { name: string; blurb: string; icon: HazardKind } | null = null;
+    if (nextIndex < ROUND.roundsPerMatch) {
+      const id = this.sim.stageOrder[nextIndex];
+      const info = listStages().find((s) => s.id === id);
+      if (info) nextStage = { name: info.name, blurb: info.blurb, icon: stageHazardIcon(id) };
+    }
+    this.screens.showRoundResults({
+      roundIndex: this.sim.roundIndex,
+      roundsTotal: ROUND.roundsPerMatch,
+      rows: this.sim.standings('round'),
+      accent: this.sim.stage.accent,
+      nextStage,
+    });
+  }
+
+  private advanceFromRoundResults(): void {
+    if (this.screen !== 'roundResults') return;
+    this.audio.click();
+    this.screens.hideRoundResults();
+    const nextIndex = this.sim.roundIndex + 1;
+    if (nextIndex >= ROUND.roundsPerMatch) {
+      this.enterMatchResults();
+      return;
+    }
+    this.sim.setupRound(nextIndex);
+    this.attachStageVisual();
+    this.resetViewBalls(true);
+    this.cameraRig.snapGame(this.cameraBalls());
+    this.enterStageIntro();
+  }
+
+  private enterMatchResults(): void {
+    this.screen = 'matchResults';
+    this.mobile?.hide();
+    this.hud.hide();
+    this.audio.stopHum();
+    const rows = this.sim.standings('total');
+    const winnerId = this.sim.winnerId();
+    this.screens.showMatchResults({ rows, winnerId });
+    this.audio.setDuck(false);
+    this.audio.playMusic('results');
+    this.audio.fanfare();
+    const colors =
+      winnerId !== null
+        ? [ROSTER[winnerId].color, ROSTER[winnerId].colorLight, PALETTE.sunflower, PALETTE.paper, PALETTE.dash]
+        : ROSTER.map((r) => r.color).concat(PALETTE.sunflower, PALETTE.paper);
+    this.effects.confettiRain(colors, winnerId !== null ? 110 : 70, 12);
+  }
+
+  // --- fixed-step simulation ----------------------------------------------------------------------------
+
+  private fixedStep(dt: number): void {
+    if (this.screen !== 'countdown' && this.screen !== 'playing') return;
+
+    this.player.tickBuffers(dt);
+    if (this.screen === 'playing') {
+      this.sim.setInput(0, this.player.sample());
+      const view = {
+        balls: this.sim.balls,
+        stage: this.sim.stage,
+        playTime: this.sim.playTick * FIXED_DT,
+        tick: this.sim.playTick,
+      };
+      for (const bot of this.bots) {
+        const input: InputState = bot.update(dt, view);
+        this.sim.setInput(bot.profile.id, input);
+      }
+    } else {
+      this.sim.clearInputs();
+    }
+
+    // remember positions for render interpolation
+    for (let i = 0; i < this.sim.balls.length; i++) {
+      const b = this.sim.balls[i];
+      const v = this.viewBalls[i];
+      v.px = b.x;
+      v.py = b.y;
+      v.pz = b.z;
+    }
+
+    this.sim.step(dt);
+    this.processEvents(this.sim.takeEvents());
+
+    // snap interpolation across teleports and respawns
+    for (let i = 0; i < this.sim.balls.length; i++) {
+      const b = this.sim.balls[i];
+      const v = this.viewBalls[i];
+      if (!b.alive || Math.hypot(b.x - v.px, b.z - v.pz) > 1.8 || Math.abs(b.y - v.py) > 1.8) {
+        v.px = b.x;
+        v.py = b.y;
+        v.pz = b.z;
+      }
+    }
+
+    if (this.screen === 'countdown') {
+      if (this.sim.phase === 'playing') {
+        this.screen = 'playing';
+        this.screens.setCountdown('GO!', 'go');
+        this.audio.countdown(0);
+        this.goHideTimer = 0.75;
+        this.mobile?.setPlaying(!this.paused && !this.helpOpen);
+      } else {
+        const n = Math.ceil(this.sim.countdownTicksLeft / FIXED_HZ);
+        if (n >= 1 && n !== this.lastCount) {
+          this.lastCount = n;
+          this.screens.setCountdown(String(n));
+          this.audio.countdown(n);
+        }
+      }
+    } else if (this.screen === 'playing' && this.sim.phase === 'roundOver') {
+      this.enterRoundResults();
+    }
+  }
+
+  private processEvents(events: SimEvent[]): void {
+    const camera = this.cameraRig.camera;
+    void camera;
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'hit': {
+          this.audio.impact(ev.speed);
+          const strength = clamp01(ev.speed / 12);
+          this.cameraRig.shake(0.12 + strength * 0.4);
+          this.effects.ring(ev.x, ev.z, {
+            color: PALETTE.paper,
+            radius: 1.0 + ev.speed * 0.09,
+            life: 0.28,
+            opacity: 0.75,
+          });
+          if (ev.speed > 4) this.effects.dust(ev.x, ev.z, PALETTE.paper);
+          this.models[ev.a].pulseImpact(strength);
+          this.models[ev.b].pulseImpact(strength);
+          break;
+        }
+        case 'dash': {
+          this.audio.dash();
+          this.effects.dashPuff(ev.x, ev.z, ROSTER[ev.ballId].color);
+          break;
+        }
+        case 'ko': {
+          this.audio.ko();
+          const profile = ROSTER[ev.ballId];
+          const ball = this.sim.balls[ev.ballId];
+          const fx = ball.x;
+          const fy = Math.max(ball.y, 0.7);
+          const fz = ball.z;
+          this.effects.stars(fx, fy, fz, {
+            count: 10,
+            color: profile.color,
+            speed: 5.2,
+            size: 0.3,
+            life: 0.75,
+            up: 4.2,
+            gravity: -10,
+          });
+          this.effects.ring(fx, fz, { color: PALETTE.hazard, radius: 2.8, life: 0.5, opacity: 0.9 });
+          this.cameraRig.shake(0.5);
+          this.models[ev.ballId].flashKO();
+          if (ev.by !== null) {
+            const scorer = ROSTER[ev.by];
+            this.hud.toast(`+1 ${scorer.name}!`, scorer.color);
+          }
+          const v = this.viewBalls[ev.ballId];
+          v.px = ball.x;
+          v.py = ball.y;
+          v.pz = ball.z;
+          break;
+        }
+        case 'respawn': {
+          this.audio.respawn();
+          this.effects.sparkle(ev.x, ev.z, ROSTER[ev.ballId].color);
+          const ball = this.sim.balls[ev.ballId];
+          const v = this.viewBalls[ev.ballId];
+          v.px = ball.x;
+          v.py = ball.y;
+          v.pz = ball.z;
+          break;
+        }
+        case 'hazard': {
+          switch (ev.kind) {
+            case 'slam':
+              this.audio.slam();
+              this.effects.flourPuff(ev.x, ev.z);
+              this.cameraRig.shake(0.55);
+              break;
+            case 'ram': {
+              this.audio.ramClank();
+              this.effects.dust(ev.x, ev.z, PALETTE.paper);
+              this.effects.ring(ev.x, ev.z, { color: PALETTE.hazard, radius: 2.2, life: 0.35, opacity: 0.85 });
+              this.cameraRig.shake(0.36);
+              break;
+            }
+            case 'sweep':
+              this.audio.sweep();
+              this.effects.ring(ev.x, ev.z, { color: PALETTE.sunflower, radius: 1.7, life: 0.3, opacity: 0.8 });
+              this.cameraRig.shake(0.16);
+              break;
+            case 'slamWarn':
+              this.audio.creak();
+              break;
+            case 'ramWarn':
+              this.audio.ramHiss();
+              break;
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+
+  // --- render loop ------------------------------------------------------------------------------------------
+
+  private frame = (now: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.frame);
+    let dt = (now - this.lastFrame) / 1000;
+    this.lastFrame = now;
+    if (!Number.isFinite(dt) || dt <= 0) dt = FIXED_DT;
+    dt = Math.min(dt, 0.1);
+    this.updateAdaptiveResolution(dt);
+
+    if (this.screen === 'title') {
+      this.screens.hideStageIntro();
+      this.titleScene.update(dt, this.reducedMotion);
+      this.cameraRig.updateTitle(dt);
+      if (this.telemetryVisible) this.updateTelemetry(dt);
+      this.renderer.render(this.titleScene.scene, this.cameraRig.camera);
+      return;
+    }
+
+    // UI-flow timers (not part of the simulation)
+    if (this.screen === 'stageIntro') {
+      this.introTimer += dt;
+      this.cameraRig.updateTitle(dt);
+      if (this.introTimer >= ROUND.stageIntroDuration) this.beginCountdown();
+    } else if (this.screen === 'roundResults') {
+      this.resultsTimer += dt;
+      if (this.resultsTimer >= ROUND.resultsAutoAdvance) this.advanceFromRoundResults();
+    }
+    if (this.goHideTimer > 0) {
+      this.goHideTimer -= dt;
+      if (this.goHideTimer <= 0 && this.screen === 'playing') this.screens.setCountdown(null);
+    }
+
+    const running = this.screen === 'countdown' || this.screen === 'playing';
+    if (running && !this.paused && !this.helpOpen) {
+      this.accumulator += dt;
+      let steps = 0;
+      while (this.accumulator >= FIXED_DT && steps < 5) {
+        this.fixedStep(FIXED_DT);
+        this.accumulator -= FIXED_DT;
+        steps++;
+        if (this.screen !== 'countdown' && this.screen !== 'playing') break;
+      }
+      if (steps >= 5) this.accumulator = 0;
+    } else {
+      this.accumulator = Math.min(this.accumulator, FIXED_DT * 0.5);
+    }
+
+    this.renderGame(dt);
+    if (this.telemetryVisible) this.updateTelemetry(dt);
+    this.renderer.render(this.scene, this.cameraRig.camera);
+  };
+
+  private renderGame(dt: number): void {
+    const alpha = this.screen === 'countdown' || this.screen === 'playing' ? clamp01(this.accumulator / FIXED_DT) : 1;
+    const stage = this.sim.stage;
+    const running = this.screen === 'countdown' || this.screen === 'playing';
+
+    for (let i = 0; i < this.sim.balls.length; i++) {
+      const b = this.sim.balls[i];
+      const v = this.viewBalls[i];
+      const x = lerp(v.px, b.x, alpha);
+      const y = lerp(v.py, b.y, alpha);
+      const z = lerp(v.pz, b.z, alpha);
+      const nearEdge = b.alive && b.supported && stage.edgeDistance(x, z) < 2.6;
+      this.models[i].update(dt, {
+        x,
+        y,
+        z,
+        vx: b.vx,
+        vy: b.vy,
+        vz: b.vz,
+        alive: b.alive,
+        supported: b.supported,
+        invulnerable: b.invulnTicks > 0,
+        nearEdge,
+      });
+    }
+
+    // stage visual time follows play time (fractional tick for smooth motion)
+    const playTime = (this.sim.playTick + (running ? alpha : 0)) * FIXED_DT;
+    this.stageVisual?.update(dt, playTime);
+
+    this.effects.update(dt, this.cameraRig.camera);
+    if (this.screen === 'playing' || this.screen === 'countdown' || this.screen === 'roundResults') {
+      this.cameraRig.updateGame(dt, this.cameraBalls());
+    }
+
+    const playerBall = this.sim.balls[0];
+    const playerSpeed = playerBall.alive ? Math.hypot(playerBall.vx, playerBall.vz) : 0;
+    this.audio.update(dt, playerSpeed);
+
+    if (!this.hud.root.hidden) {
+      this.hud.update({
+        timeLeft: this.sim.roundTicksLeft / FIXED_HZ,
+        roundIndex: this.sim.roundIndex,
+        roundsTotal: ROUND.roundsPerMatch,
+        stageName: stage.name,
+        stageAccent: stage.accent,
+        scores: this.sim.balls.map((b) => b.score),
+        roundScores: this.sim.balls.map((b) => b.roundScore),
+        dashCooldown: playerBall.dashCooldownTicks / FIXED_HZ,
+      });
+    }
+    if (this.mobile && !this.mobile.root.hidden) {
+      this.mobile.updateCooldown(playerBall.dashCooldownTicks / FIXED_HZ, BALL.dashCooldown);
+    }
+    void clamp;
+  }
+
+  private updateTelemetry(dt: number): void {
+    this.telemetryTimer -= dt;
+    if (this.telemetryTimer > 0) return;
+    this.telemetryTimer = 0.12;
+    const s = this.sim.getDebugState();
+    const lines: string[] = [];
+    lines.push(`fps ${this.fps.toFixed(0)}  res ${this.resScale.toFixed(2)}  q ${this.quality.level}`);
+    lines.push(`screen ${this.screen}  phase ${s.phase}  paused ${this.paused}`);
+    lines.push(`stage ${s.stageId}  round ${s.roundIndex + 1}/${ROUND.roundsPerMatch}  t ${s.roundTime.toFixed(2)}  tick ${s.tick}`);
+    lines.push(`seed ${this.opts.seed}  rng ${s.rngState}`);
+    for (const b of s.balls) {
+      lines.push(
+        `#${b.id} ${b.name.padEnd(7)} (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) v(${b.vx.toFixed(1)}, ${b.vz.toFixed(1)}) ${
+          b.alive ? (b.invulnerable ? 'INV' : 'ok ') : 'out'
+        } s${b.score} dash ${b.dashCooldown.toFixed(2)}`,
+      );
+    }
+    this.telemetryEl.textContent = lines.join('\n');
+  }
+
+  // --- debug hooks ------------------------------------------------------------------------------------------------
+
+  installDebugHooks(): HamsterBallDebug {
+    const debug: HamsterBallDebug = {
+      getDebugState: (): HamsterBallDebugState => ({
+        ...this.sim.getDebugState(),
+        screen: this.screen,
+        paused: this.paused,
+        helpOpen: this.helpOpen,
+        difficulty: this.difficulty,
+        seed: this.opts.seed,
+        muted: this.audio.muted,
+        quality: this.quality.level,
+        touch: this.opts.touchMode,
+      }),
+      teleport: (ballId, x, z) => {
+        this.sim.teleport(ballId, x, z);
+        const b = this.sim.balls[ballId];
+        if (b) {
+          const v = this.viewBalls[ballId];
+          v.px = b.x;
+          v.py = b.y;
+          v.pz = b.z;
+        }
+      },
+      setVelocity: (ballId, vx, vz) => {
+        this.sim.debugSetVelocity(ballId, vx, vz);
+      },
+      forceKO: (ballId, cause) => this.sim.forceKO(ballId, cause ?? 'debug'),
+      setTime: (t) => this.sim.setTime(t),
+      dash: (ballId) => this.sim.debugDash(ballId),
+      listStages: () => listStages(),
+      startMatch: () => {
+        this.startMatch(this.matchStartStage, true);
+      },
+    };
+    window.__hamsterBall = debug;
+    return debug;
+  }
+}

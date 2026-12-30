@@ -36,7 +36,7 @@ export interface SimContext {
   /** Queue a stage-hazard elimination. Ignored for invulnerable/unsupported balls. */
   eliminate(ballId: number, cause: KOCause): void;
   /** Overwrite a ball's horizontal velocity (ram shove, sweeper push, floor drag). */
-  setVelocity(ballId: number, vx: number, vz: number): void;
+  setVelocity(ballId: number, vx: number, vz: number, opts?: { cancelDash?: boolean }): void;
   emit(event: HazardEvent): void;
 }
 

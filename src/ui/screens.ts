@@ -1,0 +1,391 @@
+import type { Difficulty } from '../core/config';
+import type { StandingRow } from '../round/scoring';
+import type { BallShape } from '../core/roster';
+import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
+
+export type HazardKind = 'pin' | 'ram' | 'sun';
+
+export interface ScreenCallbacks {
+  onStart(): void;
+  onDifficulty(): void;
+  onHelp(): void;
+  onMute(): void;
+  onResume(): void;
+  onQuitToTitle(): void;
+  onRematch(): void;
+  onTitle(): void;
+  onCloseHelp(): void;
+  onIntroSkip(): void;
+  onResultsAdvance(): void;
+}
+
+export interface StageIntroInfo {
+  stageName: string;
+  blurb: string;
+  mechanism: string;
+  roundIndex: number;
+  roundsTotal: number;
+  accent: string;
+  icon: HazardKind;
+}
+
+export interface RoundResultsInfo {
+  roundIndex: number;
+  roundsTotal: number;
+  rows: StandingRow[];
+  accent: string;
+  nextStage: { name: string; blurb: string; icon: HazardKind } | null;
+}
+
+export interface MatchResultsInfo {
+  rows: StandingRow[];
+  winnerId: number | null;
+}
+
+/** All menu and overlay screens layered above the canvas. */
+export class Screens {
+  private readonly cb: ScreenCallbacks;
+
+  readonly titleScreen: HTMLElement;
+  readonly stageIntro: HTMLElement;
+  readonly countdownOverlay: HTMLElement;
+  readonly roundResults: HTMLElement;
+  readonly matchResults: HTMLElement;
+  readonly helpOverlay: HTMLElement;
+  readonly pauseOverlay: HTMLElement;
+
+  private readonly difficultyBtn: HTMLButtonElement;
+  private readonly muteBtns: HTMLButtonElement[] = [];
+  private readonly pauseMuteBtn: HTMLButtonElement;
+  private readonly titleMuteBtn: HTMLButtonElement;
+
+  private readonly countdownNum: HTMLElement;
+  private readonly introCard: HTMLElement;
+  private readonly roundResultsBody: HTMLElement;
+  private readonly matchResultsBody: HTMLElement;
+
+  constructor(parent: HTMLElement, cb: ScreenCallbacks) {
+    this.cb = cb;
+
+    // --- title ---------------------------------------------------------------
+    this.titleScreen = el('div', 'screen title-screen');
+    const hero = el('div', 'title-hero');
+    const h1 = el('h1', 'game-title');
+    h1.innerHTML = '<span class="title-a">HAMSTER</span> <span class="title-b">BALL</span>';
+    hero.appendChild(h1);
+    hero.appendChild(el('p', 'tagline', 'A cosy rolling sumo brawl for one hamster and three rivals'));
+    this.titleScreen.appendChild(hero);
+
+    const menu = el('div', 'title-menu');
+    const btnRow = el('div', 'menu-buttons');
+    const startBtn = makeButton('START MATCH', 'btn primary big');
+    startBtn.addEventListener('click', () => cb.onStart());
+    this.difficultyBtn = makeButton('DIFFICULTY: NORMAL', 'btn');
+    this.difficultyBtn.addEventListener('click', () => cb.onDifficulty());
+    const helpBtn = makeButton('HELP', 'btn');
+    helpBtn.addEventListener('click', () => cb.onHelp());
+    this.titleMuteBtn = makeButton('MUTE: OFF', 'btn');
+    this.muteBtns.push(this.titleMuteBtn);
+    this.titleMuteBtn.addEventListener('click', () => cb.onMute());
+    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn);
+    menu.appendChild(btnRow);
+
+    const legend = el('div', 'legend');
+    const items: Array<[string, string]> = [
+      ['WASD / Arrows', 'Move'],
+      ['SPACE', 'Dash'],
+      ['P / Esc', 'Pause'],
+      ['R', 'Restart match'],
+      ['H', 'Help'],
+      ['M', 'Mute'],
+    ];
+    for (const [key, label] of items) {
+      const item = el('span', 'legend-item');
+      item.appendChild(el('kbd', '', key));
+      item.appendChild(el('span', '', label));
+      legend.appendChild(item);
+    }
+    menu.appendChild(legend);
+    this.titleScreen.appendChild(menu);
+    parent.appendChild(this.titleScreen);
+
+    // --- stage intro -------------------------------------------------------------
+    this.stageIntro = el('div', 'overlay stage-intro');
+    this.stageIntro.hidden = true;
+    this.introCard = el('div', 'panel intro-card');
+    this.stageIntro.appendChild(this.introCard);
+    this.stageIntro.addEventListener('click', () => cb.onIntroSkip());
+    parent.appendChild(this.stageIntro);
+
+    // --- countdown -----------------------------------------------------------------
+    this.countdownOverlay = el('div', 'countdown-overlay');
+    this.countdownOverlay.hidden = true;
+    this.countdownNum = el('div', 'countdown-num', '3');
+    this.countdownOverlay.appendChild(this.countdownNum);
+    parent.appendChild(this.countdownOverlay);
+
+    // --- round results ---------------------------------------------------------------
+    this.roundResults = el('div', 'overlay round-results');
+    this.roundResults.hidden = true;
+    const rrPanel = el('div', 'panel results-panel');
+    this.roundResultsBody = el('div', 'results-body');
+    rrPanel.appendChild(this.roundResultsBody);
+    this.roundResults.appendChild(rrPanel);
+    this.roundResults.addEventListener('click', (e) => {
+      if (e.target === this.roundResults) cb.onResultsAdvance();
+    });
+    parent.appendChild(this.roundResults);
+
+    // --- match results ---------------------------------------------------------------
+    this.matchResults = el('div', 'overlay match-results');
+    this.matchResults.hidden = true;
+    const mrPanel = el('div', 'panel results-panel match-panel');
+    this.matchResultsBody = el('div', 'results-body');
+    mrPanel.appendChild(this.matchResultsBody);
+    this.matchResults.appendChild(mrPanel);
+    parent.appendChild(this.matchResults);
+
+    // --- help ------------------------------------------------------------------------
+    this.helpOverlay = el('div', 'overlay help-overlay');
+    this.helpOverlay.hidden = true;
+    const helpPanel = el('div', 'panel help-panel');
+    helpPanel.appendChild(el('h2', '', 'HOW TO PLAY'));
+    const helpGrid = el('div', 'help-grid');
+
+    const c1 = el('div', 'help-col');
+    c1.appendChild(el('h3', '', 'Controls'));
+    const controlsList = el('ul', 'help-list');
+    for (const [k, v] of [
+      ['WASD / Arrows', 'Move (camera-relative)'],
+      ['Space', 'Dash — 17 m/s burst, 1.5 s cooldown, 1.5× hit power'],
+      ['P / Esc', 'Pause'],
+      ['R', 'Restart match'],
+      ['H', 'Help'],
+      ['M', 'Mute'],
+      ['T', 'Telemetry overlay'],
+    ]) {
+      const li = el('li', '');
+      li.appendChild(el('kbd', '', k));
+      li.appendChild(document.createTextNode(` ${v}`));
+      controlsList.appendChild(li);
+    }
+    c1.appendChild(controlsList);
+
+    const c2 = el('div', 'help-col');
+    c2.appendChild(el('h3', '', 'Rules'));
+    const rules = el('ul', 'help-list plain');
+    for (const r of [
+      'Push rivals off the stage or into a hazard to eliminate them.',
+      'The last hamster to touch a victim within 3 seconds earns +1. No touch, no point.',
+      'Eliminated balls respawn after 1.6 s with 1 s of invulnerability.',
+      'Rounds last 60 s. A match is 6 rounds across 3 arenas. Highest total wins.',
+    ]) {
+      rules.appendChild(el('li', '', r));
+    }
+    c2.appendChild(rules);
+
+    const c3 = el('div', 'help-col wide');
+    c3.appendChild(el('h3', '', 'Arenas'));
+    const arenaHelp: Array<[HazardKind, string, string]> = [
+      ['pin', 'Pantry Press', 'Rolling pins crush three marked zones every 4.5 s. Watch the red ring.'],
+      ['ram', 'Counter Push', 'Piston rams punch in from opposite edges every 5 s, alternating axes. They shove at 15 m/s.'],
+      ['sun', 'Sunflower Spin', 'The floor rotates and drags balls with it. Two sweeper arms circle the hub.'],
+    ];
+    for (const [kind, name, text] of arenaHelp) {
+      const row = el('div', 'arena-help-row');
+      row.appendChild(hazardSvg(kind, '#F2C14E', 40));
+      const txt = el('div', '');
+      txt.appendChild(el('strong', '', name));
+      txt.appendChild(el('span', '', text));
+      row.appendChild(txt);
+      c3.appendChild(row);
+    }
+
+    helpGrid.append(c1, c2, c3);
+    helpPanel.appendChild(helpGrid);
+    const closeRow = el('div', 'panel-actions');
+    const closeBtn = makeButton('CLOSE', 'btn');
+    closeBtn.addEventListener('click', () => this.cb.onCloseHelp());
+    closeRow.appendChild(closeBtn);
+    helpPanel.appendChild(closeRow);
+    this.helpOverlay.appendChild(helpPanel);
+    this.helpOverlay.addEventListener('click', (e) => {
+      if (e.target === this.helpOverlay) this.cb.onCloseHelp();
+    });
+    parent.appendChild(this.helpOverlay);
+
+    // --- pause ------------------------------------------------------------------------
+    this.pauseOverlay = el('div', 'overlay pause-overlay');
+    this.pauseOverlay.hidden = true;
+    const pausePanel = el('div', 'panel pause-panel');
+    pausePanel.appendChild(el('h2', '', 'PAUSED'));
+    pausePanel.appendChild(el('p', 'pause-tip', 'Take a breath. The hamsters will wait.'));
+    const pauseBtns = el('div', 'pause-buttons');
+    const resumeBtn = makeButton('RESUME', 'btn primary');
+    resumeBtn.addEventListener('click', () => cb.onResume());
+    const quitBtn = makeButton('QUIT TO TITLE', 'btn');
+    quitBtn.addEventListener('click', () => cb.onQuitToTitle());
+    this.pauseMuteBtn = makeButton('MUTE: OFF', 'btn');
+    this.muteBtns.push(this.pauseMuteBtn);
+    this.pauseMuteBtn.addEventListener('click', () => cb.onMute());
+    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn);
+    pausePanel.appendChild(pauseBtns);
+    this.pauseOverlay.appendChild(pausePanel);
+    parent.appendChild(this.pauseOverlay);
+  }
+
+  // --- title ---------------------------------------------------------------
+
+  showTitle(): void {
+    this.titleScreen.hidden = false;
+  }
+
+  hideTitle(): void {
+    this.titleScreen.hidden = true;
+  }
+
+  setDifficultyLabel(d: Difficulty): void {
+    this.difficultyBtn.textContent = `DIFFICULTY: ${d}`;
+  }
+
+  setMuted(muted: boolean): void {
+    for (const b of this.muteBtns) b.textContent = muted ? 'MUTE: ON' : 'MUTE: OFF';
+  }
+
+  // --- stage intro -----------------------------------------------------------
+
+  showStageIntro(info: StageIntroInfo): void {
+    clearNode(this.introCard);
+    this.introCard.style.setProperty('--stage-accent', info.accent);
+    const badge = el('div', 'intro-badge', `ROUND ${info.roundIndex + 1} OF ${info.roundsTotal}`);
+    const iconWrap = el('div', 'intro-icon');
+    iconWrap.appendChild(hazardSvg(info.icon, info.accent, 64));
+    const title = el('h2', 'intro-title', info.stageName);
+    const blurb = el('p', 'intro-blurb', info.blurb);
+    const mech = el('p', 'intro-mech', info.mechanism);
+    const skip = el('div', 'intro-skip', 'Press any key to continue');
+    this.introCard.append(badge, iconWrap, title, blurb, mech, skip);
+    this.stageIntro.hidden = false;
+  }
+
+  hideStageIntro(): void {
+    this.stageIntro.hidden = true;
+  }
+
+  // --- countdown ---------------------------------------------------------------
+
+  setCountdown(text: string | null, variant: 'count' | 'go' = 'count'): void {
+    if (text === null) {
+      this.countdownOverlay.hidden = true;
+      return;
+    }
+    if (this.countdownOverlay.hidden || this.countdownNum.textContent !== text) {
+      this.countdownNum.textContent = text;
+      this.countdownNum.classList.remove('pop', 'go');
+      void this.countdownNum.offsetWidth;
+      this.countdownNum.classList.add('pop');
+      if (variant === 'go') this.countdownNum.classList.add('go');
+    }
+    this.countdownOverlay.hidden = false;
+  }
+
+  // --- results --------------------------------------------------------------------
+
+  private buildTable(rows: StandingRow[], primary: 'round' | 'total', highlightId = 0): HTMLElement {
+    const table = el('div', 'result-table');
+    const header = el('div', 'result-row header');
+    header.append(
+      el('span', 'col-rank', '#'),
+      el('span', 'col-name', 'HAMSTER'),
+      el('span', 'col-round', 'ROUND'),
+      el('span', 'col-total', 'TOTAL'),
+    );
+    table.appendChild(header);
+    rows.forEach((row, i) => {
+      const r = el('div', `result-row${row.ballId === highlightId ? ' me' : ''}${i === 0 ? ' first' : ''}`);
+      r.dataset.ballId = String(row.ballId);
+      r.appendChild(el('span', 'col-rank', String(i + 1)));
+      const nameWrap = el('span', 'col-name');
+      nameWrap.appendChild(shapeSvg(row.shape as BallShape, row.color, 26));
+      nameWrap.appendChild(el('span', 'result-name', row.name));
+      r.appendChild(nameWrap);
+      r.appendChild(el('span', `col-round${primary === 'round' ? ' strong' : ''}`, `+${row.roundScore}`));
+      r.appendChild(el('span', `col-total${primary === 'total' ? ' strong' : ''}`, String(row.score)));
+      table.appendChild(r);
+    });
+    return table;
+  }
+
+  showRoundResults(info: RoundResultsInfo): void {
+    clearNode(this.roundResultsBody);
+    const panel = this.roundResultsBody.parentElement;
+    if (panel) panel.style.setProperty('--stage-accent', info.accent);
+    this.roundResultsBody.appendChild(el('div', 'results-kicker', `ROUND ${info.roundIndex + 1} OF ${info.roundsTotal} COMPLETE`));
+    this.roundResultsBody.appendChild(el('h2', 'results-title', 'Round results'));
+    this.roundResultsBody.appendChild(this.buildTable(info.rows, 'round'));
+
+    const nextBox = el('div', 'next-arena');
+    if (info.nextStage) {
+      nextBox.appendChild(el('div', 'next-label', 'NEXT ARENA'));
+      nextBox.appendChild(hazardSvg(info.nextStage.icon, info.accent, 44));
+      const txt = el('div', 'next-text');
+      txt.appendChild(el('div', 'next-name', info.nextStage.name));
+      txt.appendChild(el('div', 'next-blurb', info.nextStage.blurb));
+      nextBox.appendChild(txt);
+    } else {
+      nextBox.appendChild(el('div', 'next-label', 'FINAL ROUND — NEXT UP: MATCH RESULTS'));
+    }
+    this.roundResultsBody.appendChild(nextBox);
+    this.roundResultsBody.appendChild(el('div', 'results-hint', 'SPACE to continue · auto-advances in 3 s'));
+    this.roundResults.hidden = false;
+  }
+
+  hideRoundResults(): void {
+    this.roundResults.hidden = true;
+  }
+
+  showMatchResults(info: MatchResultsInfo): void {
+    clearNode(this.matchResultsBody);
+    const winnerRow = info.winnerId !== null ? info.rows.find((r) => r.ballId === info.winnerId) : undefined;
+    const banner = el('div', `winner-banner${winnerRow ? '' : ' draw'}`);
+    if (winnerRow) {
+      banner.appendChild(shapeSvg(winnerRow.shape as BallShape, winnerRow.color, 46));
+      banner.appendChild(el('span', 'winner-name', `${winnerRow.name} WINS!`));
+    } else {
+      banner.appendChild(el('span', 'winner-name', 'DRAW!'));
+    }
+    this.matchResultsBody.appendChild(banner);
+    this.matchResultsBody.appendChild(el('h2', 'results-title', 'Final standings'));
+    this.matchResultsBody.appendChild(this.buildTable(info.rows, 'total'));
+    const actions = el('div', 'panel-actions');
+    const rematch = makeButton('REMATCH', 'btn primary');
+    rematch.addEventListener('click', () => this.cb.onRematch());
+    const title = makeButton('TITLE', 'btn');
+    title.addEventListener('click', () => this.cb.onTitle());
+    actions.append(rematch, title);
+    this.matchResultsBody.appendChild(actions);
+    this.matchResults.hidden = false;
+  }
+
+  hideMatchResults(): void {
+    this.matchResults.hidden = true;
+  }
+
+  // --- help & pause ---------------------------------------------------------------------
+
+  setHelp(visible: boolean): void {
+    this.helpOverlay.hidden = !visible;
+  }
+
+  isHelpVisible(): boolean {
+    return !this.helpOverlay.hidden;
+  }
+
+  setPause(visible: boolean): void {
+    this.pauseOverlay.hidden = !visible;
+  }
+
+  isPauseVisible(): boolean {
+    return !this.pauseOverlay.hidden;
+  }
+}

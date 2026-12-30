@@ -1,0 +1,48 @@
+import { Game } from './app/game';
+import { parseQuality, resolveTouchMode } from './core/visual-quality';
+import { resolveStageId } from './core/config';
+import { hashSeed } from './core/rng';
+
+function parseSeed(search: string): number {
+  const raw = new URLSearchParams(search).get('seed');
+  if (raw === null || raw === '') return hashSeed(`${Date.now()}:${Math.floor(Math.random() * 1e9)}`);
+  const n = Number(raw);
+  if (Number.isFinite(n)) return n >>> 0;
+  return hashSeed(raw);
+}
+
+function boot(): void {
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  const uiRoot = document.getElementById('ui');
+  if (!canvas || !uiRoot) throw new Error('Hamster Ball: missing canvas or #ui root');
+
+  const search = window.location.search;
+  const params = new URLSearchParams(search);
+  const qa = params.get('qa') === '1';
+  const dev = import.meta.env.DEV;
+  const touchMode = resolveTouchMode(search);
+  const qualityLevel = parseQuality(search, touchMode);
+  const seed = parseSeed(search);
+  const rawStage = params.get('stage');
+  // `?stage=<id>` boots straight into that stage; unknown ids fall back.
+  const bootStage = rawStage !== null ? resolveStageId(rawStage) : null;
+
+  const game = new Game({
+    canvas,
+    uiRoot,
+    seed,
+    bootStage,
+    qualityLevel,
+    touchMode,
+    qa,
+    dev,
+  });
+
+  if (dev || qa) {
+    game.installDebugHooks();
+  }
+
+  game.start();
+}
+
+boot();
