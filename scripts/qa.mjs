@@ -177,6 +177,28 @@ async function desktopRun(browser, quality, full) {
   await waitGame(page);
   await page.waitForTimeout(800);
 
+  // Open Graph / link-preview metadata (WhatsApp, X, etc.)
+  const og = await page.evaluate(() => ({
+    title: document.querySelector('meta[property="og:title"]')?.getAttribute('content') ?? '',
+    description: document.querySelector('meta[property="og:description"]')?.getAttribute('content') ?? '',
+    image: document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? '',
+    url: document.querySelector('meta[property="og:url"]')?.getAttribute('content') ?? '',
+  }));
+  check(og.title === 'Hamster Ball' && og.description.length > 20, 'Open Graph title and description are set');
+  check(
+    /^https:\/\/.+\/$/.test(og.url) && /^https:\/\/.+\.jpg$/.test(og.image),
+    'Open Graph url and image are absolute HTTPS URLs',
+  );
+  const ogImage = await page.evaluate(async () => {
+    const r = await fetch('./og-image.jpg');
+    const blob = await r.blob();
+    return { ok: r.ok, type: r.headers.get('content-type') ?? '', bytes: blob.size };
+  });
+  check(
+    ogImage.ok && ogImage.type.startsWith('image/jpeg') && ogImage.bytes > 20000 && ogImage.bytes < 600000,
+    `og-image.jpg is served and small enough for chat previews (${ogImage.bytes} bytes)`,
+  );
+
   // title
   const titleText = await page.textContent('.game-title');
   check(titleText && titleText.includes('HAMSTER') && titleText.includes('BALL'), 'title shows the game name');

@@ -77,7 +77,8 @@ src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH
 src/mobile/fullscreen.ts  Fullscreen API helpers (request/exit/toggle/change, landscape lock attempt)
 tests/                    Vitest suites (10 files, 84 tests)
 scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
-docs/qa/                  45 generated QA screenshots
+docs/qa/                  45 generated QA screenshots (README embeds title-high.png)
+public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root by Vite)
 .github/workflows/pages.yml  GitHub Pages build + deploy workflow
 ```
 
@@ -214,8 +215,8 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 ## Tests and QA
 
 - Vitest (84 tests, 10 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, A confirm, B back, Start edge) and `adaptive-resolution.test.ts` (steady 60 Hz holds full resolution, jitter spikes ignored, stalls ignored, sustained slow frames downscale to the 0.6 floor, healthy frames recover to 1.0, hysteresis band does not oscillate) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
-- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` fullscreen prompt + NOT NOW persistence + FULLSCREEN/EXIT toggle with a stubbed Fullscreen API, joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 45 screenshots to `docs/qa/`.
-- Last QA run: 162/162 checks passed, 45 screenshots, zero console errors, zero non-local requests.
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (Open Graph meta tags + og-image.jpg served, title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` fullscreen prompt + NOT NOW persistence + FULLSCREEN/EXIT toggle with a stubbed Fullscreen API, joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 45 screenshots to `docs/qa/`.
+- Last QA run: 168/168 checks passed, 45 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 
@@ -231,6 +232,7 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **No post-processing.** Vignette is a CSS overlay.
 - **Gamepad support via polling + a pure mapping function.** `mapGamepad` is a pure function tested in Node; `GamepadSource` polls `navigator.getGamepads()` once per frame (standard mapping, 0.16 dead zone, radial scaling, edge-detected buttons). Dash presses share the 0.12 s `PlayerController` buffer. Menu navigation highlights real DOM buttons (`.pad-focus`) and confirms with `button.click()`, so gamepad and mouse/keyboard share one path. No sim changes were needed.
 - **Static hosting on GitHub Pages.** `base: './'` keeps asset URLs relative; the included workflow runs typecheck, tests and build, then deploys `dist/`. A data-URI SVG favicon avoids a `/favicon.ico` 404.
+- **Link previews via absolute Open Graph tags.** `index.html` hardcodes the canonical GitHub Pages URL (`https://edisoncks.github.io/hamster-ball/`) for `og:url`/`og:image`/`twitter:image` and points at `public/og-image.jpg` (1200×630 JPEG, ~100 KB) so WhatsApp and other chat apps render a card. Update those URLs if the site moves to another host.
 
 ## Known limitations
 

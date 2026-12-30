@@ -2,7 +2,9 @@
 
 A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage or into a hazard to score. Rounds last 60 seconds. Six rounds, three stages, one winner.
 
-Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. No image files, no audio files, no network requests.
+Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. The game loads no image files or audio files and makes no network requests at runtime (the only image in the bundle is the social preview card in `public/`).
+
+![Hamster Ball title screen](docs/qa/title-high.png)
 
 ## Quick start
 
