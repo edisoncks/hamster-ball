@@ -618,6 +618,42 @@ async function mobileRun(browser) {
   await page.getByRole('button', { name: 'RESUME' }).click();
   await page.waitForTimeout(150);
 
+  // cursor auto-hide during fullscreen play
+  const cursorState = () =>
+    page.evaluate(() => ({
+      hiddenClass: document.documentElement.classList.contains('cursor-idle'),
+      canvasCursor: getComputedStyle(document.getElementById('game-canvas')).cursor,
+    }));
+  await page.mouse.click(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2);
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: 'FULLSCREEN' }).click();
+  await page.waitForTimeout(220);
+  check(await page.evaluate(() => !!document.fullscreenElement), 'pause menu FULLSCREEN button enters fullscreen');
+  await page.getByRole('button', { name: 'RESUME' }).click();
+  const hid = await page
+    .waitForFunction(() => document.documentElement.classList.contains('cursor-idle'), null, { timeout: 4500 })
+    .then(() => true)
+    .catch(() => false);
+  const hiddenCursor = await cursorState();
+  check(hid && hiddenCursor.canvasCursor === 'none', 'cursor hides after 1.5 s idle in fullscreen play');
+  await page.mouse.move(420, 190);
+  await page.waitForTimeout(140);
+  const shownCursor = await cursorState();
+  check(!shownCursor.hiddenClass && shownCursor.canvasCursor !== 'none', 'mouse movement shows the cursor again');
+  await page.mouse.click(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2);
+  await page.waitForTimeout(1900);
+  const pausedCursor = await cursorState();
+  check((await getState(page)).paused && !pausedCursor.hiddenClass, 'pause keeps the cursor visible past the idle delay');
+  await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.waitForTimeout(180);
+  await page.getByRole('button', { name: 'RESUME' }).click();
+  await page.waitForTimeout(1900);
+  const windowedCursor = await cursorState();
+  check(
+    !(await page.evaluate(() => !!document.fullscreenElement)) && !windowedCursor.hiddenClass,
+    'windowed play keeps the cursor visible past the idle delay',
+  );
+
   // portrait rotate gate
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);

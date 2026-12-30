@@ -5,6 +5,7 @@ import { PlayerController } from '../actors/hamster/controller';
 import { createBotControllers, type BotController } from '../actors/hamster/ai';
 import {
   BALL,
+  CURSOR,
   DIFFICULTIES,
   FIXED_DT,
   FIXED_HZ,
@@ -179,6 +180,8 @@ export class Game {
   private readonly fpsEl: HTMLElement;
   private fpsTextTimer = 0;
   private fps = 60;
+  private lastPointerActivity = 0;
+  private cursorHidden = false;
 
   private resScale = 1;
   private readonly adaptive = new AdaptiveResolution();
@@ -336,6 +339,12 @@ export class Game {
     window.addEventListener('touchstart', this.clearPadOnPointer, { passive: true });
     window.addEventListener('keydown', this.clearPadOnPointer, { capture: true, passive: true });
 
+    // pointer activity reveals the cursor after it has been hidden during fullscreen play
+    this.lastPointerActivity = performance.now();
+    window.addEventListener('pointermove', this.notePointerActivity, { passive: true });
+    window.addEventListener('pointerdown', this.notePointerActivity, { passive: true });
+    window.addEventListener('wheel', this.notePointerActivity, { passive: true });
+
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -372,7 +381,11 @@ export class Game {
     window.removeEventListener('pointerdown', this.clearPadOnPointer);
     window.removeEventListener('touchstart', this.clearPadOnPointer);
     window.removeEventListener('keydown', this.clearPadOnPointer, true);
+    window.removeEventListener('pointermove', this.notePointerActivity);
+    window.removeEventListener('pointerdown', this.notePointerActivity);
+    window.removeEventListener('wheel', this.notePointerActivity);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.setCursorHidden(false);
     this.stopFullscreenWatch();
     this.keyboard.dispose();
     this.gamepad.dispose();
@@ -432,6 +445,26 @@ export class Game {
     const muted = this.audio.toggleMute();
     this.screens.setMuted(muted);
     if (!muted) this.audio.click();
+  }
+
+  // --- cursor auto-hide -------------------------------------------------------------------------
+
+  private readonly notePointerActivity = (): void => {
+    this.lastPointerActivity = performance.now();
+    this.setCursorHidden(false);
+  };
+
+  private setCursorHidden(hidden: boolean): void {
+    if (this.cursorHidden === hidden) return;
+    this.cursorHidden = hidden;
+    document.documentElement.classList.toggle('cursor-idle', hidden);
+  }
+
+  /** Hide the cursor once the pointer rests during active fullscreen play; any pointer input shows it again. */
+  private updateCursorIdle(now: number): void {
+    const playing = this.screen === 'playing' && !this.paused && !this.helpOpen;
+    const idle = now - this.lastPointerActivity >= CURSOR.idleHideSeconds * 1000;
+    this.setCursorHidden(isFullscreen() && playing && idle);
   }
 
   // --- fullscreen -------------------------------------------------------------------------------
@@ -1119,6 +1152,7 @@ export class Game {
       }
     }
     this.pollGamepad();
+    this.updateCursorIdle(now);
 
     if (this.screen === 'title') {
       this.screens.hideStageIntro();

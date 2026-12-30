@@ -58,7 +58,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
   - `?quality=low|high` — force a quality preset (touch devices start low).
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
   - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script.
-- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** buttons are also on the title and pause menus ("NOT NOW" is remembered).
+- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** buttons are also on the title and pause menus ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
 

@@ -108,6 +108,11 @@ export const MOBILE = {
   dashButtonRadius: 46,
 } as const;
 
+export const CURSOR = {
+  /** Seconds of pointer inactivity before the cursor hides during fullscreen play. */
+  idleHideSeconds: 1.5,
+} as const;
+
 /** Deterministic fallback stage id for unknown `?stage=` values. */
 export function resolveStageId(raw: string | null | undefined): StageId {
   if (!raw) return DEFAULT_STAGE_ID;

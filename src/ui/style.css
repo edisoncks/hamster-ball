@@ -23,6 +23,12 @@
   display: none !important;
 }
 
+/* cursor hidden while the pointer rests during fullscreen play (toggled by the game loop) */
+html.cursor-idle,
+html.cursor-idle * {
+  cursor: none !important;
+}
+
 html,
 body {
   margin: 0;
