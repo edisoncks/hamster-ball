@@ -5,7 +5,7 @@ import type { BallProfile } from '../../core/roster';
 import type { VisualQuality } from '../../core/visual-quality';
 import { blobShadowTexture } from '../../rendering/canvas-textures';
 import { basicMat, flatMat } from '../../rendering/materials';
-import { PALETTE, shadeHex } from '../../rendering/palette';
+import { PALETTE, mixHex, shadeHex } from '../../rendering/palette';
 
 export type FaceState = 'normal' | 'wide' | 'x';
 
@@ -23,36 +23,77 @@ export interface BallVisualState {
   nearEdge: boolean;
 }
 
+type Vec3 = [number, number, number];
+
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
+const CAPSULE_OPACITY = 0.26;
+
+interface HamsterColors {
+  body: string;
+  light: string;
+  dark: string;
+  cream: string;
+  cheek: string;
+  pink: string;
+  nose: string;
+  whisker: string;
+  shellTint: string;
+  belt: string;
+}
+
+function hamsterColors(profile: BallProfile): HamsterColors {
+  return {
+    body: profile.color,
+    light: profile.colorLight,
+    dark: profile.colorDark,
+    cream: mixHex(profile.colorLight, PALETTE.paper, 0.5),
+    cheek: mixHex(profile.colorLight, PALETTE.paper, 0.32),
+    pink: mixHex(PALETTE.terracotta, PALETTE.paper, 0.45),
+    nose: mixHex(PALETTE.terracotta, PALETTE.paper, 0.1),
+    whisker: shadeHex(PALETTE.ink, 0.1),
+    shellTint: mixHex(PALETTE.white, profile.color, 0.4),
+    belt: mixHex(profile.color, profile.colorDark, 0.22),
+  };
+}
 
 /**
- * Procedural hamster + rolling ball built only from flat-shaded primitives.
- * The ball sphere and bands roll; the hamster inside counter-rotates to stay
- * upright, yaws toward its heading, leans into speed, runs its legs and swaps
- * faces (bead eyes / wide eyes / X eyes).
+ * Procedural hamster riding inside a transparent gacha capsule, built only from
+ * flat-shaded primitives. The capsule (clear halves, seam belt, snap tabs, pole
+ * caps and gloss highlights) rolls with the ball while the hamster counter-rotates
+ * to stay upright, yaws toward its heading, leans into speed, runs its legs, blinks,
+ * wiggles its ears and swaps faces (glossy bead eyes / wide eyes / X eyes).
  */
 export class HamsterBallModel {
   readonly root = new THREE.Group();
   private readonly roller = new THREE.Group();
   private readonly hamster = new THREE.Group();
   private readonly bob = new THREE.Group();
-  private readonly bodyMesh: THREE.Mesh;
-  private readonly headMesh: THREE.Mesh;
-
   private readonly beadEyes = new THREE.Group();
   private readonly wideEyes = new THREE.Group();
   private readonly xEyes = new THREE.Group();
-  private readonly armL: THREE.Mesh;
-  private readonly armR: THREE.Mesh;
-  private readonly footL: THREE.Mesh;
-  private readonly footR: THREE.Mesh;
+  private readonly mouthNormal = new THREE.Group();
+  private readonly wideExtra = new THREE.Group();
+  private readonly blinkEyes: { mesh: THREE.Mesh; baseScaleY: number }[] = [];
+
+  private readonly earL: THREE.Group;
+  private readonly earR: THREE.Group;
+  private readonly earLBaseZ: number;
+  private readonly earRBaseZ: number;
+  private readonly armL: THREE.Group;
+  private readonly armR: THREE.Group;
+  private readonly footL: THREE.Group;
+  private readonly footR: THREE.Group;
+  private readonly tail: THREE.Mesh;
 
   private readonly ballMat: THREE.MeshLambertMaterial;
+  private readonly glowMat: THREE.MeshBasicMaterial;
+  private readonly shineMat: THREE.MeshBasicMaterial;
   private readonly blob: THREE.Mesh | null = null;
   private readonly blobMat: THREE.MeshBasicMaterial | null = null;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly profileId: number;
 
   private squash = 0;
   private koFlash = 0;
@@ -69,141 +110,212 @@ export class HamsterBallModel {
 
   constructor(profile: BallProfile, quality: VisualQuality) {
     const R = BALL.radius;
+    const c = hamsterColors(profile);
+    this.profileId = profile.id;
     this.root.name = `ball-${profile.id}`;
     this.root.add(this.roller);
     this.roller.add(this.hamster);
+    this.hamster.add(this.bob);
+    this.bob.add(this.beadEyes, this.wideEyes, this.xEyes, this.mouthNormal, this.wideExtra);
+    this.wideEyes.visible = false;
+    this.xEyes.visible = false;
+    this.wideExtra.visible = false;
 
-    // --- outer ball -------------------------------------------------------
-    const sphereGeo = this.own(new THREE.SphereGeometry(R, 16, 10));
+    this.glowMat = basicMat(PALETTE.white, {});
+    this.shineMat = basicMat(PALETTE.white, { transparent: true, opacity: 0.78, depthWrite: false });
+    this.ownedMaterials.push(this.glowMat, this.shineMat);
+
+    // --- gacha capsule shell ---------------------------------------------------
+    // clear plastic halves
     this.ballMat = new THREE.MeshLambertMaterial({
-      color: profile.colorLight,
+      color: c.shellTint,
       transparent: true,
-      opacity: 0.28,
+      opacity: CAPSULE_OPACITY,
       depthWrite: false,
       flatShading: true,
     });
     this.ownedMaterials.push(this.ballMat);
-    const sphere = new THREE.Mesh(sphereGeo, this.ballMat);
-    sphere.renderOrder = 2;
-    sphere.castShadow = !quality.blobShadows;
-    this.roller.add(sphere);
+    const shellGeo = this.own(new THREE.SphereGeometry(R, 20, 12));
+    const shell = new THREE.Mesh(shellGeo, this.ballMat);
+    shell.renderOrder = 2;
+    shell.castShadow = !quality.blobShadows;
+    this.roller.add(shell);
 
-    // equator band (horizontal) + meridian band for readable rolling
-    const bandGeo = this.own(new THREE.TorusGeometry(R + 0.008, 0.05, 6, 24));
-    const equator = new THREE.Mesh(bandGeo, flatMat(profile.color));
-    equator.rotation.x = Math.PI / 2;
-    equator.castShadow = !quality.blobShadows;
-    this.roller.add(equator);
+    // seam belt where the two halves snap together, flanked by thin lip rims
+    const beltGeo = this.own(new THREE.TorusGeometry(R + 0.006, 0.032, 6, 32));
+    const belt = new THREE.Mesh(beltGeo, flatMat(c.belt));
+    belt.rotation.x = Math.PI / 2;
+    belt.castShadow = !quality.blobShadows;
+    this.roller.add(belt);
 
-    const meridianGeo = this.own(new THREE.TorusGeometry(R + 0.004, 0.032, 5, 22));
-    const meridian = new THREE.Mesh(meridianGeo, flatMat(profile.colorDark));
-    meridian.castShadow = false;
-    this.roller.add(meridian);
-    const meridian2 = new THREE.Mesh(meridianGeo, flatMat(profile.colorDark));
-    meridian2.rotation.y = Math.PI / 2;
-    this.roller.add(meridian2);
-
-    // cap stud on top of the band so rolling reads at a glance
-    const studGeo = this.own(new THREE.SphereGeometry(0.07, 6, 5));
-    const stud = new THREE.Mesh(studGeo, flatMat(profile.colorDark));
-    stud.position.set(0, R - 0.005, 0);
-    this.roller.add(stud);
-
-    // --- hamster ----------------------------------------------------------
-    this.hamster.add(this.bob);
-    const bodyColor = profile.color;
-    const darkColor = profile.colorDark;
-    const lightColor = profile.colorLight;
-
-    const bodyGeo = this.own(new THREE.SphereGeometry(0.33, 10, 8));
-    this.bodyMesh = new THREE.Mesh(bodyGeo, flatMat(bodyColor));
-    this.bodyMesh.scale.set(1.05, 0.86, 0.95);
-    this.bodyMesh.position.y = -0.07;
-    this.bodyMesh.castShadow = false;
-    this.bob.add(this.bodyMesh);
-
-    const bellyGeo = this.own(new THREE.SphereGeometry(0.25, 8, 6));
-    const belly = new THREE.Mesh(bellyGeo, flatMat(lightColor));
-    belly.scale.set(0.86, 0.9, 0.6);
-    belly.position.set(0, -0.08, 0.17);
-    this.bob.add(belly);
-
-    const headGeo = this.own(new THREE.SphereGeometry(0.23, 10, 8));
-    this.headMesh = new THREE.Mesh(headGeo, flatMat(bodyColor));
-    this.headMesh.position.set(0, 0.18, 0.06);
-    this.bob.add(this.headMesh);
-
-    const earGeo = this.own(new THREE.ConeGeometry(0.085, 0.17, 6));
+    const lipY = 0.036;
+    const lipGeo = this.own(new THREE.TorusGeometry(Math.sqrt(R * R - lipY * lipY) + 0.004, 0.012, 5, 28));
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(earGeo, flatMat(darkColor));
-      ear.position.set(side * 0.145, 0.38, 0.02);
-      ear.rotation.z = -side * 0.28;
-      this.bob.add(ear);
+      const lip = new THREE.Mesh(lipGeo, flatMat(profile.colorDark));
+      lip.position.y = side * lipY;
+      lip.rotation.x = Math.PI / 2;
+      this.roller.add(lip);
     }
 
-    const cheekGeo = this.own(new THREE.SphereGeometry(0.088, 7, 5));
-    for (const side of [-1, 1]) {
-      const cheek = new THREE.Mesh(cheekGeo, flatMat(PALETTE.paper));
-      cheek.position.set(side * 0.16, 0.115, 0.17);
-      cheek.scale.set(1, 0.9, 0.8);
-      this.bob.add(cheek);
+    // snap tabs on the seam, angled toward the back so the face stays clear
+    const tabGeo = this.own(new THREE.SphereGeometry(0.05, 8, 6));
+    for (const deg of [115, 245]) {
+      const a = (deg * Math.PI) / 180;
+      const tab = new THREE.Mesh(tabGeo, flatMat(c.belt));
+      tab.position.set(Math.sin(a) * (R + 0.024), 0, Math.cos(a) * (R + 0.024));
+      tab.rotation.y = a;
+      tab.scale.set(1.1, 0.8, 0.6);
+      this.roller.add(tab);
     }
 
-    const noseGeo = this.own(new THREE.SphereGeometry(0.038, 6, 5));
-    const nose = new THREE.Mesh(noseGeo, flatMat(shadeHex(PALETTE.terracotta, 0.2)));
-    nose.position.set(0, 0.18, 0.285);
-    this.bob.add(nose);
+    // pole caps
+    const topCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.058, 8, 6)), flatMat(c.belt));
+    topCap.position.set(0, R - 0.004, 0);
+    topCap.scale.set(1, 0.5, 1);
+    this.roller.add(topCap);
+    const bottomCap = new THREE.Mesh(this.own(new THREE.SphereGeometry(0.042, 8, 6)), flatMat(c.belt));
+    bottomCap.position.set(0, -(R - 0.004), 0);
+    bottomCap.scale.set(1, 0.5, 1);
+    this.roller.add(bottomCap);
 
-    // faces (shape swaps)
-    const beadGeo = this.own(new THREE.SphereGeometry(0.032, 6, 5));
+    // glossy plastic highlights (unlit ovals laid tangent to the shell)
+    const addShine = (dir: THREE.Vector3, geo: THREE.BufferGeometry, scale: Vec3): void => {
+      const n = dir.clone().normalize();
+      const tx = new THREE.Vector3().crossVectors(UP, n).normalize();
+      const ty = new THREE.Vector3().crossVectors(n, tx).normalize();
+      const m = new THREE.Mesh(geo, this.shineMat);
+      m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(tx, ty, n));
+      m.position.copy(n).multiplyScalar(R + 0.006);
+      m.scale.set(...scale);
+      m.renderOrder = 3;
+      this.roller.add(m);
+    };
+    addShine(new THREE.Vector3(-0.44, 0.62, 0.65), this.own(new THREE.SphereGeometry(0.1, 12, 8)), [0.55, 1.25, 0.07]);
+    addShine(new THREE.Vector3(0.6, -0.02, 0.8), this.own(new THREE.SphereGeometry(0.05, 8, 6)), [0.5, 1.0, 0.12]);
+
+    // --- hamster (design A: round & polished) -------------------------------------
+    // body + soft cream belly
+    this.add(this.bob, this.own(new THREE.SphereGeometry(0.3, 14, 10)), c.body, [0, -0.09, -0.02], {
+      scale: [1.06, 0.92, 0.98],
+    });
+    this.add(this.bob, this.own(new THREE.SphereGeometry(0.23, 12, 8)), c.cream, [0, -0.115, 0.16], {
+      scale: [0.82, 0.92, 0.58],
+    });
+    // head + cheek pouches
+    this.add(this.bob, this.own(new THREE.SphereGeometry(0.25, 14, 10)), c.body, [0, 0.155, 0.03], {
+      scale: [1.08, 0.98, 0.96],
+    });
+    const cheekGeo = this.own(new THREE.SphereGeometry(0.12, 10, 7));
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(beadGeo, flatMat(PALETTE.ink));
-      eye.position.set(side * 0.085, 0.245, 0.235);
-      this.beadEyes.add(eye);
+      this.add(this.bob, cheekGeo, c.cheek, [side * 0.165, 0.085, 0.145], { scale: [1.0, 0.95, 0.85] });
     }
-    const whiteGeo = this.own(new THREE.SphereGeometry(0.062, 7, 5));
-    const pupilGeo = this.own(new THREE.SphereGeometry(0.028, 6, 5));
+    // cream muzzle + pink nose
+    this.add(this.bob, this.own(new THREE.SphereGeometry(0.1, 10, 7)), c.cream, [0, 0.135, 0.245], {
+      scale: [1.25, 0.8, 0.62],
+    });
+    this.add(this.bob, this.own(new THREE.SphereGeometry(0.037, 7, 5)), c.nose, [0, 0.185, 0.31], {
+      scale: [1.25, 0.9, 0.85],
+    });
+
+    // round ears with pink inners, on pivots so they can wiggle
+    const earGeo = this.own(new THREE.SphereGeometry(0.085, 10, 8));
+    const earInnerGeo = this.own(new THREE.SphereGeometry(0.055, 8, 6));
+    this.earL = new THREE.Group();
+    this.earL.position.set(-0.175, 0.335, 0);
+    this.earL.rotation.z = 0.32;
+    this.add(this.earL, earGeo, c.dark, [0, 0.035, 0], { scale: [1, 1.08, 0.55] });
+    this.add(this.earL, earInnerGeo, c.pink, [0, 0.03, 0.03], { scale: [1, 1.05, 0.4] });
+    this.bob.add(this.earL);
+    this.earR = new THREE.Group();
+    this.earR.position.set(0.175, 0.335, 0);
+    this.earR.rotation.z = -0.32;
+    this.add(this.earR, earGeo, c.dark, [0, 0.035, 0], { scale: [1, 1.08, 0.55] });
+    this.add(this.earR, earInnerGeo, c.pink, [0, 0.03, 0.03], { scale: [1, 1.05, 0.4] });
+    this.bob.add(this.earR);
+    this.earLBaseZ = this.earL.rotation.z;
+    this.earRBaseZ = this.earR.rotation.z;
+
+    // head tuft
+    const tuftGeo = this.own(new THREE.ConeGeometry(0.035, 0.09, 5));
+    this.add(this.bob, tuftGeo, c.body, [0, 0.415, 0.03], { rot: [-0.1, 0, 0] });
+    this.add(this.bob, tuftGeo, c.body, [-0.05, 0.4, 0.0], { rot: [0, 0, 0.35] });
+    this.add(this.bob, tuftGeo, c.body, [0.05, 0.4, 0.01], { rot: [0, 0, -0.35] });
+
+    // whiskers (two per side)
+    const whiskerGeo = this.own(new THREE.BoxGeometry(0.16, 0.012, 0.012));
     for (const side of [-1, 1]) {
-      const white = new THREE.Mesh(whiteGeo, flatMat(PALETTE.white));
-      white.position.set(side * 0.09, 0.25, 0.215);
-      white.scale.set(1, 1.1, 0.6);
-      this.wideEyes.add(white);
-      const pupil = new THREE.Mesh(pupilGeo, flatMat(PALETTE.ink));
-      pupil.position.set(side * 0.09, 0.245, 0.262);
-      this.wideEyes.add(pupil);
+      this.add(this.bob, whiskerGeo, c.whisker, [side * 0.255, 0.155, 0.21], {
+        rot: [0, side * 0.42, side * 0.1],
+      });
+      this.add(this.bob, whiskerGeo, c.whisker, [side * 0.25, 0.105, 0.215], {
+        rot: [0, side * 0.42, -side * 0.12],
+      });
     }
-    const xGeo = this.own(new THREE.BoxGeometry(0.105, 0.024, 0.024));
+
+    // glossy bead eyes with white catchlights (they flatten briefly to blink)
+    const eyeGeo = this.own(new THREE.SphereGeometry(0.052, 10, 8));
+    const glintGeo = this.own(new THREE.SphereGeometry(0.052 * 0.3, 6, 4));
+    for (const side of [-1, 1]) {
+      const eye = this.add(this.beadEyes, eyeGeo, PALETTE.ink, [side * 0.112, 0.225, 0.228], {
+        scale: [0.95, 1.1, 0.7],
+      });
+      const glint = new THREE.Mesh(glintGeo, this.glowMat);
+      glint.position.set(side * 0.112 - 0.0146, 0.225 + 0.0198, 0.254);
+      this.beadEyes.add(glint);
+      this.blinkEyes.push({ mesh: eye, baseScaleY: 1.1 });
+    }
+
+    // wide eyes for the near-edge panicked face
+    const whiteGeo = this.own(new THREE.SphereGeometry(0.075, 8, 6));
+    const pupilGeo = this.own(new THREE.SphereGeometry(0.036, 7, 5));
+    for (const side of [-1, 1]) {
+      this.add(this.wideEyes, whiteGeo, PALETTE.white, [side * 0.112, 0.23, 0.245], { scale: [1, 1.12, 0.55] });
+      this.add(this.wideEyes, pupilGeo, PALETTE.ink, [side * 0.112, 0.224, 0.273], { scale: [1, 1, 0.7] });
+    }
+
+    // X eyes for the KO beat
+    const xGeo = this.own(new THREE.BoxGeometry(0.12, 0.026, 0.026));
     for (const side of [-1, 1]) {
       for (const tilt of [-1, 1]) {
-        const bar = new THREE.Mesh(xGeo, flatMat(PALETTE.ink));
-        bar.position.set(side * 0.088, 0.245, 0.25);
-        bar.rotation.z = (Math.PI / 4) * tilt;
-        this.xEyes.add(bar);
+        this.add(this.xEyes, xGeo, PALETTE.ink, [side * 0.112, 0.228, 0.25], { rot: [0, 0, (Math.PI / 4) * tilt] });
       }
     }
-    this.bob.add(this.beadEyes, this.wideEyes, this.xEyes);
-    this.wideEyes.visible = false;
-    this.xEyes.visible = false;
 
-    // stubby limbs
-    const armGeo = this.own(new THREE.CapsuleGeometry(0.058, 0.13, 3, 6));
-    this.armL = new THREE.Mesh(armGeo, flatMat(lightColor));
-    this.armL.position.set(-0.27, -0.02, 0.16);
-    this.armR = new THREE.Mesh(armGeo, flatMat(lightColor));
-    this.armR.position.set(0.27, -0.02, 0.16);
-    this.bob.add(this.armL, this.armR);
+    // buck teeth (normal) + open "o" mouth (wide)
+    const toothGeo = this.own(new THREE.BoxGeometry(0.036, 0.052, 0.02));
+    for (const side of [-1, 1]) {
+      this.add(this.mouthNormal, toothGeo, PALETTE.paper, [side * 0.019, 0.123, 0.3]);
+    }
+    this.add(this.wideExtra, this.own(new THREE.SphereGeometry(0.03, 7, 5)), PALETTE.ink, [0, 0.088, 0.299], {
+      scale: [1, 1.2, 0.5],
+    });
 
-    const footGeo = this.own(new THREE.CapsuleGeometry(0.07, 0.12, 3, 6));
-    this.footL = new THREE.Mesh(footGeo, flatMat(darkColor));
-    this.footL.position.set(-0.14, -0.36, 0.04);
-    this.footR = new THREE.Mesh(footGeo, flatMat(darkColor));
-    this.footR.position.set(0.14, -0.36, 0.04);
-    this.bob.add(this.footL, this.footR);
+    // stubby arms on shoulder pivots
+    const armGeo = this.own(new THREE.CapsuleGeometry(0.05, 0.07, 3, 6));
+    this.armL = new THREE.Group();
+    this.armL.position.set(-0.235, -0.03, 0.11);
+    this.add(this.armL, armGeo, c.light, [0, -0.06, 0.02], { rot: [-0.5, 0, 0.12] });
+    this.bob.add(this.armL);
+    this.armR = new THREE.Group();
+    this.armR.position.set(0.235, -0.03, 0.11);
+    this.add(this.armR, armGeo, c.light, [0, -0.06, 0.02], { rot: [-0.5, 0, -0.12] });
+    this.bob.add(this.armR);
 
-    const tailGeo = this.own(new THREE.SphereGeometry(0.07, 6, 5));
-    const tail = new THREE.Mesh(tailGeo, flatMat(darkColor));
-    tail.position.set(0, -0.14, -0.3);
-    this.bob.add(tail);
+    // cream feet on hip pivots
+    const footGeo = this.own(new THREE.SphereGeometry(0.068, 9, 6));
+    this.footL = new THREE.Group();
+    this.footL.position.set(-0.12, -0.325, 0.01);
+    this.add(this.footL, footGeo, c.cream, [0, -0.06, 0.075], { scale: [0.8, 0.55, 1.18] });
+    this.bob.add(this.footL);
+    this.footR = new THREE.Group();
+    this.footR.position.set(0.12, -0.325, 0.01);
+    this.add(this.footR, footGeo, c.cream, [0, -0.06, 0.075], { scale: [0.8, 0.55, 1.18] });
+    this.bob.add(this.footR);
+
+    // round tail puff
+    this.tail = this.add(this.bob, this.own(new THREE.SphereGeometry(0.07, 8, 6)), c.cream, [0, -0.22, -0.3], {
+      scale: [0.9, 0.9, 1],
+    });
 
     // --- low quality blob shadow -------------------------------------------
     if (quality.blobShadows) {
@@ -227,6 +339,21 @@ export class HamsterBallModel {
   private own<T extends THREE.BufferGeometry>(geo: T): T {
     this.ownedGeometries.push(geo);
     return geo;
+  }
+
+  private add(
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    color: string,
+    pos: Vec3,
+    opts: { rot?: Vec3; scale?: Vec3 } = {},
+  ): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, flatMat(color));
+    mesh.position.set(...pos);
+    if (opts.rot) mesh.rotation.set(...opts.rot);
+    if (opts.scale) mesh.scale.set(...opts.scale);
+    parent.add(mesh);
+    return mesh;
   }
 
   /** Trigger a squash-and-stretch pulse from an impact (0..1). */
@@ -281,7 +408,7 @@ export class HamsterBallModel {
     this.tmpQ4.copy(this.roller.quaternion).invert();
     this.hamster.quaternion.copy(this.tmpQ4).multiply(this.tmpQ3);
 
-    // run cycle
+    // run cycle + idle motion
     const moving = speed > 0.3 && s.supported;
     this.runPhase += dt * (4 + speed * 2.6);
     const swing = moving ? Math.sin(this.runPhase) : 0;
@@ -289,6 +416,10 @@ export class HamsterBallModel {
     this.footR.rotation.x = -swing * 0.95;
     this.armL.rotation.x = -swing * 0.75;
     this.armR.rotation.x = swing * 0.75;
+    const earWiggle = moving ? Math.sin(this.runPhase * 2 + 0.6) * 0.07 : Math.sin(this.time * 1.9) * 0.03;
+    this.earL.rotation.z = this.earLBaseZ + earWiggle;
+    this.earR.rotation.z = this.earRBaseZ - (moving ? earWiggle : Math.sin(this.time * 1.9 + 0.4) * 0.03);
+    this.tail.rotation.z = Math.sin(this.time * (moving ? 9 : 2.4)) * 0.18;
     this.bob.position.y = moving ? Math.abs(Math.sin(this.runPhase)) * 0.028 : Math.sin(this.time * 2.2) * 0.008;
 
     // faces
@@ -296,6 +427,13 @@ export class HamsterBallModel {
     this.beadEyes.visible = face === 'normal';
     this.wideEyes.visible = face === 'wide';
     this.xEyes.visible = face === 'x';
+    this.mouthNormal.visible = face !== 'wide';
+    this.wideExtra.visible = face === 'wide';
+
+    // occasional blink on the bead eyes
+    const blinkT = (this.time + this.profileId * 0.9) % 3.8;
+    const blink = face === 'normal' && blinkT < 0.13 ? 0.12 : 1;
+    for (const eye of this.blinkEyes) eye.mesh.scale.y = eye.baseScaleY * blink;
 
     // squash & stretch: impact pulse + KO pop
     this.squash = damp(this.squash, 0, 9, dt);
@@ -306,9 +444,9 @@ export class HamsterBallModel {
     this.root.scale.set(sxz, sy, sxz);
 
     // invulnerability blink
-    const blink = s.invulnerable && Math.floor(this.time * 12) % 2 === 0;
-    this.hamster.visible = !blink;
-    this.ballMat.opacity = s.invulnerable ? (blink ? 0.1 : 0.36) : 0.28;
+    const blinking = s.invulnerable && Math.floor(this.time * 12) % 2 === 0;
+    this.hamster.visible = !blinking;
+    this.ballMat.opacity = s.invulnerable ? (blinking ? 0.08 : 0.32) : CAPSULE_OPACITY;
 
     if (this.blob) {
       this.blob.visible = s.supported && s.alive;
