@@ -6,6 +6,7 @@ Maintainer reference: architecture map, contracts, rendering rules, gameplay sys
 
 - Vite + TypeScript (strict) + Three.js. No UI framework. Runtime dependency: `three`.
 - Dev dependencies: `typescript`, `vite`, `@types/three`, `vitest`, `playwright` (QA only).
+- Deploy: `.github/workflows/pages.yml` builds and deploys `dist/` to GitHub Pages on push to `main`; `vite.config.ts` sets `base: './'` so the bundle works from a project subpath.
 - `npm run dev` / `npm run build` / `npm run preview` / `npm test` / `npm run qa` (`qa` needs a prior `npm run build`).
 - Fully offline runtime: no CDN, no remote fonts, no network requests (enforced by the QA script).
 
@@ -38,12 +39,13 @@ src/core/math.ts         clamp, lerp, damp, easing, 2D vector helpers
 src/core/rng.ts          mulberry32 RNG class (state exposed for snapshots) + seed hashing
 src/core/types.ts        InputState, BallSnapshot, KOCause
 src/core/input.ts        KeyboardState, inputToWorld / worldToInput (camera-relative mapping)
+src/core/gamepad.ts      pure gamepad mapping (standard mapping, deadzone, edges) + GamepadSource poller
 src/core/collision.ts    circle/rounded-rect SDFs, closest point on segment
 src/core/visual-quality.ts  high/low presets, ?quality / ?touch resolution
 src/core/roster.ts       Nibbles / Biscuit / Mochi / Peanut (colour, icon shape, personality)
 src/actors/hamster/physics.ts    BallState, applyControl (move/slip/dash), collidePair (impulse, stun, lastTouch)
 src/actors/hamster/model.ts      procedural flat-shaded hamster + ball, rolling, counter-rotation, face swaps
-src/actors/hamster/controller.ts PlayerController: keyboard + joystick + dash buffers -> InputState
+src/actors/hamster/controller.ts PlayerController: keyboard + joystick + gamepad + dash buffers -> InputState
 src/actors/hamster/ai.ts         BotController: 3 personalities, difficulty tuning, escape simulation
 src/round/sim.ts         MatchSim: fixed-step world, timer ticks, KOs, respawns, standings, snapshots
 src/round/scoring.ts     creditForKO, sortStandings, matchWinner
@@ -71,9 +73,10 @@ src/ui/hud.ts             HUD: timer, 4 score cards, dash ring, toasts, hint
 src/ui/screens.ts         title, stage intro, countdown, results, help, pause overlays
 src/ui/style.css          Papercraft Toy-Box UI stylesheet (linked from index.html)
 src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH + pause), rotate gate
-tests/                    Vitest suites (8 files, 70 tests)
+tests/                    Vitest suites (9 files, 77 tests)
 scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
-docs/qa/                  43 generated QA screenshots
+docs/qa/                  44 generated QA screenshots
+.github/workflows/pages.yml  GitHub Pages build + deploy workflow
 ```
 
 ## Fixed-step simulation
@@ -91,6 +94,7 @@ docs/qa/                  43 generated QA screenshots
 `title → stageIntro → countdown → playing → roundResults → (next stageIntro | matchResults) → title`, with pause/help overlays freezing the sim over `countdown`/`playing`.
 
 - Title: 3D title scene, START MATCH, DIFFICULTY cycle (persisted in localStorage `hamster-ball-difficulty`), HELP, MUTE (persisted in `hamster-ball-mute`). Enter/Space start a match.
+- Gamepad (polled once per frame in `Game.pollGamepad`): left stick / D-pad → `PlayerController.setGamepad`; A or RT → dash (edge, same 0.12 s buffer as touch/Space); A = confirm on title/round results; Start = start match on title, skip intro, pause/resume. The screen is captured at entry so one press never triggers two actions.
 - Stage intro card: 1.6 s, skippable with any key/click after 0.2 s.
 - Countdown: 3-2-1-GO with beeps (180 ticks), GO banner hides after 0.75 s or when the round ends.
 - Playing: HUD updates each frame; P/Esc pause; H help; R instant restart; M mute; T telemetry. `visibilitychange` auto-pauses.
@@ -207,9 +211,9 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 
 ## Tests and QA
 
-- Vitest (70 tests, node environment, no DOM): physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
-- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute persistence, stage intro skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), canvas pixel-variance checks; saves 43 screenshots to `docs/qa/`.
-- Last QA run: 110/110 checks passed, 43 screenshots, zero console errors, zero non-local requests.
+- Vitest (77 tests, 9 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, Start edge) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (title, difficulty/mute persistence, stage intro skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (A starts a match, Start skips intro, stick moves, RT dashes, Start pauses/resumes), canvas pixel-variance checks; saves 44 screenshots to `docs/qa/`.
+- Last QA run: 116/116 checks passed, 44 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 
@@ -223,6 +227,8 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **`#ui` gets its own compositing layer** to keep DOM text above the WebGL canvas under software compositing.
 - **Rounded 3D look without textures.** Only procedural canvas floor patterns and the low-quality blob shadow.
 - **No post-processing.** Vignette is a CSS overlay.
+- **Gamepad support via polling + a pure mapping function.** `mapGamepad` is a pure function tested in Node; `GamepadSource` polls `navigator.getGamepads()` once per frame (standard mapping, 0.16 dead zone, radial scaling, edge-detected buttons). Dash presses share the 0.12 s `PlayerController` buffer. No sim changes were needed.
+- **Static hosting on GitHub Pages.** `base: './'` keeps asset URLs relative; the included workflow runs typecheck, tests and build, then deploys `dist/`. A data-URI SVG favicon avoids a `/favicon.ico` 404.
 
 ## Known limitations
 
@@ -233,3 +239,4 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - QA runs on headless Chromium with software WebGL; real-GPU frame rate at 1080p was not benchmarked.
 - On Sunflower Spin's scripts, hard bots get caught by the sweeping arms roughly 8–9 times per bot-round (arms cross the whole disc); static hazards (crush zones, ram lanes) are avoided to under ~1.1% of alive ticks.
 - During invulnerability a ball is clamped to the floor footprint with its velocity zeroed at the rim, rather than bouncing off.
+- Gamepad support is covered by pure unit tests and a QA run against a stubbed `navigator.getGamepads()`; it was not verified with a physical controller. Standard-mapping pads (Xbox/PlayStation/Switch Pro style) are assumed; `A` is button index 0 and `RT` index 7. Gamepad input alone does not grant browser user activation, so the first audio unlock may require a key press or tap.

@@ -65,3 +65,8 @@ Milestone checklist. All milestones are complete.
 - [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (110 checks, 43 screenshots)
 - [x] Review screenshots, fix visible problems, re-run to green
 - [x] Final docs (README, AGENTS, PLAN) and tuning table
+
+## Post-milestone additions
+- [x] Gamepad support (standard mapping, dead zone, edge-triggered dash/pause, menu confirm) + unit tests
+- [x] GitHub Pages workflow (`.github/workflows/pages.yml`), data-URI favicon, README deployment notes
+- [x] QA gamepad section with a stubbed Gamepad API (116 checks, 44 screenshots)

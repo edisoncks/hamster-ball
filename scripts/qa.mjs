@@ -538,6 +538,96 @@ async function mobileRun(browser) {
   await kb.context.close();
 }
 
+// ---------------------------------------------------------------- gamepad flow (stubbed Gamepad API)
+async function gamepadRun(browser) {
+  console.log('\n=== Gamepad (stubbed Gamepad API) ===');
+  const { context, page } = await newPage(browser, 'gamepad');
+  await page.addInitScript(() => {
+    const state = {
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    };
+    window.__fakeGamepad = state;
+    const pad = {
+      id: 'Fake Pad (STANDARD GAMEPAD)',
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      axes: state.axes,
+      buttons: state.buttons,
+      timestamp: 0,
+    };
+    Object.defineProperty(navigator, 'getGamepads', {
+      value: () => [pad, null, null, null],
+      configurable: true,
+    });
+  });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(500);
+
+  const press = async (index, holdMs = 130) => {
+    await page.evaluate((i) => {
+      const b = window.__fakeGamepad.buttons[i];
+      b.pressed = true;
+      b.value = 1;
+    }, index);
+    await page.waitForTimeout(holdMs);
+    await page.evaluate((i) => {
+      const b = window.__fakeGamepad.buttons[i];
+      b.pressed = false;
+      b.value = 0;
+    }, index);
+  };
+
+  // A on the title screen starts a match.
+  await press(0);
+  const started = await waitScreen(page, 'stageIntro', 5000).then(() => true).catch(() => false);
+  check(started, 'gamepad A starts a match from the title');
+  await page.waitForTimeout(360);
+  // Start skips the stage intro.
+  await press(9);
+  const counting = await waitScreen(page, 'countdown', 5000).then(() => true).catch(() => false);
+  check(counting, 'gamepad Start skips the stage intro');
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(500);
+
+  // Left stick moves the player.
+  await ensureReady(page, [0]);
+  const s0 = await getState(page);
+  await page.evaluate(() => {
+    window.__fakeGamepad.axes[0] = 0.9;
+    window.__fakeGamepad.axes[1] = 0;
+  });
+  await page.waitForTimeout(650);
+  await page.evaluate(() => {
+    window.__fakeGamepad.axes[0] = 0;
+  });
+  const s1 = await getState(page);
+  check(
+    Math.hypot(s1.balls[0].x - s0.balls[0].x, s1.balls[0].z - s0.balls[0].z) > 0.5,
+    'left stick moves the player ball',
+  );
+
+  // RT dashes (edge-triggered).
+  await ensureReady(page, [0]);
+  await press(7);
+  await page.waitForTimeout(140);
+  const s2 = await getState(page);
+  check(s2.balls[0].dashCooldown > 0.4, 'gamepad RT dashes');
+
+  // Start pauses and resumes.
+  await page.waitForTimeout(200);
+  await press(9);
+  await page.waitForTimeout(180);
+  check((await getState(page)).paused, 'gamepad Start pauses');
+  await press(9);
+  await page.waitForTimeout(180);
+  check(!(await getState(page)).paused, 'gamepad Start resumes');
+  await shot(page, 'gamepad-gameplay.png');
+  await context.close();
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   await startServer();
@@ -548,6 +638,7 @@ async function main() {
     for (const stageId of STAGES) await stageRun(browser, 'high', stageId);
     for (const stageId of STAGES) await stageRun(browser, 'low', stageId);
     await mobileRun(browser);
+    await gamepadRun(browser);
   } finally {
     await browser.close();
     stopServer();

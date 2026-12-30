@@ -98,6 +98,7 @@ export class Screens {
       ['R', 'Restart match'],
       ['H', 'Help'],
       ['M', 'Mute'],
+      ['Gamepad', 'Stick move · A dash'],
     ];
     for (const [key, label] of items) {
       const item = el('span', 'legend-item');
@@ -163,6 +164,7 @@ export class Screens {
       ['H', 'Help'],
       ['M', 'Mute'],
       ['T', 'Telemetry overlay'],
+      ['Gamepad', 'Left stick / D-pad move · A or RT dash · Start pause'],
     ]) {
       const li = el('li', '');
       li.appendChild(el('kbd', '', k));

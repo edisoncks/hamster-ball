@@ -14,6 +14,7 @@ import {
   type Difficulty,
   type StageId,
 } from '../core/config';
+import { GamepadSource } from '../core/gamepad';
 import { KeyboardState } from '../core/input';
 import { clamp, clamp01, lerp } from '../core/math';
 import { deriveSeed } from '../core/rng';
@@ -122,6 +123,7 @@ export class Game {
   private readonly sim: MatchSim;
   private readonly bots: BotController[];
   private readonly keyboard: KeyboardState;
+  private readonly gamepad = new GamepadSource();
   private readonly player: PlayerController;
   private readonly audio = new AudioEngine();
   private readonly screens: Screens;
@@ -253,6 +255,13 @@ export class Game {
 
     this.rotateGate = createRotateGate(document.body);
 
+    this.gamepad.onConnectionChange = (connected) => {
+      if (connected) this.unlockAudio();
+      if (this.screen === 'playing' && !this.hud.root.hidden) {
+        this.hud.toast(connected ? 'Gamepad connected' : 'Gamepad disconnected', connected ? PALETTE.dash : PALETTE.ink);
+      }
+    };
+
     if (options.touchMode) {
       this.mobile = new MobileControls(
         options.uiRoot,
@@ -302,6 +311,7 @@ export class Game {
     window.removeEventListener('keydown', this.handleFlowKey);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.keyboard.dispose();
+    this.gamepad.dispose();
     this.stageVisual?.dispose();
     for (const m of this.models) m.dispose();
     this.effects.dispose();
@@ -383,6 +393,42 @@ export class Game {
     this.screens.setDifficultyLabel(this.difficulty);
     for (const bot of this.bots) bot.setDifficulty(this.difficulty);
     this.audio.click();
+  }
+
+  // --- gamepad ---------------------------------------------------------------------------------
+
+  /** Poll the first connected gamepad once per frame and apply its edges. */
+  private pollGamepad(): void {
+    const gp = this.gamepad.poll();
+    if (!gp) {
+      this.player.setGamepad(0, 0);
+      return;
+    }
+    // Capture the screen at entry so one press can never trigger two actions
+    // (e.g. skipping the intro and then pausing the new countdown).
+    const screen = this.screen;
+    if (gp.anyPressed) {
+      this.unlockAudio();
+      if (screen === 'stageIntro' && this.introTimer > 0.2) this.skipStageIntro();
+    }
+    if (gp.pausePressed) {
+      if (screen === 'title' && !this.screens.isHelpVisible()) {
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      } else if (screen !== 'stageIntro') {
+        this.handleAction('pause');
+      }
+    }
+    if (gp.confirmPressed) {
+      if (screen === 'title' && !this.screens.isHelpVisible()) {
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      } else if (screen === 'roundResults') {
+        this.advanceFromRoundResults();
+      }
+    }
+    this.player.setGamepad(gp.x, gp.y);
+    if (gp.dashPressed) this.player.requestDash();
   }
 
   // --- input actions ---------------------------------------------------------------------------
@@ -859,6 +905,7 @@ export class Game {
     if (!Number.isFinite(dt) || dt <= 0) dt = FIXED_DT;
     dt = Math.min(dt, 0.1);
     this.updateAdaptiveResolution(dt);
+    this.pollGamepad();
 
     if (this.screen === 'title') {
       this.screens.hideStageIntro();

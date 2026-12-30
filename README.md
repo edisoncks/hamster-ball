@@ -11,7 +11,7 @@ npm install        # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (70 tests)
+npm test           # Vitest unit tests (77 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -22,6 +22,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
 - **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T.
+- **Gamepad** (standard mapping) — left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses. A also confirms on menus (starts a match, skips the stage intro, advances results).
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 
@@ -75,6 +76,18 @@ npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.pn
 ```
 
 Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
+
+## Deploying to GitHub Pages
+
+The build is fully static and uses relative paths (`base: './'` in `vite.config.ts`), so it works from a project page such as `https://<user>.github.io/hamster-ball/`.
+
+A workflow is included at `.github/workflows/pages.yml`. To publish:
+
+1. Push the repository to GitHub (the default branch is `main`).
+2. In the repository settings, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** (or let the workflow's `configure-pages` step enable it).
+3. Every push to `main` (or a manual `workflow_dispatch`) runs typecheck, unit tests, build, and deploys `dist/`.
+
+The game needs no server, no environment variables and makes no external requests. `?qa=1` debug hooks are inert unless that query parameter is present.
 
 ## Credits
 
