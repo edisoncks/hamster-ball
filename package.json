@@ -1,0 +1,29 @@
+{
+  "name": "hamster-ball",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Hamster Ball - a procedural 3D sumo-style arena brawler for the browser",
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "qa": "node scripts/qa.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "playwright": "1.64.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
