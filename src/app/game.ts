@@ -39,7 +39,7 @@ import {
   requestFullscreen,
   toggleFullscreen,
 } from '../mobile/fullscreen';
-import { InstallManager, isStandaloneDisplay } from '../mobile/install';
+import { InstallManager, isFullscreenDisplayMode } from '../mobile/install';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
 import {
   hamsterName,
@@ -675,9 +675,9 @@ export class Game {
 
   // --- fullscreen -------------------------------------------------------------------------------
 
-  /** Ask once per page launch on touch devices outside standalone/fullscreen; NOT NOW is not saved. */
+  /** Ask once per page launch on touch devices unless already truly fullscreen; NOT NOW is not saved. */
   private shouldAskFullscreen(): boolean {
-    if (!this.fullscreenSupported || !this.opts.touchMode || isFullscreen() || isStandaloneDisplay()) {
+    if (!this.fullscreenSupported || !this.opts.touchMode || isFullscreen() || isFullscreenDisplayMode()) {
       return false;
     }
     return !this.fullscreenPromptShown;

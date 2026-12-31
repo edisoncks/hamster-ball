@@ -958,6 +958,55 @@ async function mobileRun(browser) {
     'help panel hides the F fullscreen row when the Fullscreen API is unavailable',
   );
   await noFs.context.close();
+
+  // Standalone display (home-screen shortcut) can still show system bars, so it must ask too.
+  const standalone = await newPage(browser, 'standalone-prompt', { width: 844, height: 390 });
+  await standalone.page.addInitScript(() => {
+    const orig = window.matchMedia.bind(window);
+    window.matchMedia = (query) => {
+      if (query === '(display-mode: standalone)') {
+        return {
+          matches: true,
+          media: query,
+          onchange: null,
+          addEventListener() {},
+          removeEventListener() {},
+          addListener() {},
+          removeListener() {},
+          dispatchEvent() {
+            return false;
+          },
+        };
+      }
+      return orig(query);
+    };
+    let fsEl = null;
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsEl, configurable: true });
+    Element.prototype.requestFullscreen = function () {
+      fsEl = this;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+    Document.prototype.exitFullscreen = function () {
+      fsEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+  });
+  await standalone.page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low${QA_SCALE_PARAM}`, { waitUntil: 'load' });
+  await waitGame(standalone.page);
+  await standalone.page.waitForTimeout(450);
+  const standalonePromptShown = await standalone.page.locator('.fullscreen-prompt').isVisible();
+  if (standalonePromptShown) {
+    await standalone.page.getByRole('button', { name: 'GO FULLSCREEN' }).click();
+    await standalone.page.waitForTimeout(220);
+  }
+  check(
+    standalonePromptShown && (await standalone.page.evaluate(() => !!document.fullscreenElement)),
+    'standalone display launch still asks and enters fullscreen from the prompt',
+  );
+  await standalone.context.close();
 }
 
 // ---------------------------------------------------------------- gamepad flow (stubbed Gamepad API)

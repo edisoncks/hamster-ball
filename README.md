@@ -60,7 +60,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
   - `?lang=en|zh` — force English or Simplified Chinese for that load (overrides the saved language preference). Choosing a language in the picker clears this override and saves the choice.
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
   - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`). QA-only `?scale=<0.25..1>` multiplies the WebGL drawing-buffer ratio (0.5 halves it) for fast logic runs; screenshots temporarily set it back to 1, which keeps the selected quality's DPR.
-- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen every launch so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu. "NOT NOW" hides the prompt for that session only (no preference is saved) and the prompt asks again on the next launch; in standalone display or without Fullscreen API support it is skipped. During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
+- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen every launch so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu. "NOT NOW" hides the prompt for that session only (no preference is saved) and the prompt asks again on the next launch; it is skipped only when already truly fullscreen (Fullscreen API or `display-mode: fullscreen`) or without Fullscreen API support. In standalone display (for example a home-screen shortcut that still shows system bars) the prompt still asks, so one tap on GO FULLSCREEN removes the bars. During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
 
@@ -107,11 +107,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.5.1`):
+2. Bump the version and lockfile without tagging yet (current release: `1.5.2`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.5.1` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.5.2` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.5.1 -m "Hamster Ball v1.5.1"`
+   `git tag -a v1.5.2 -m "Hamster Ball v1.5.2"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.

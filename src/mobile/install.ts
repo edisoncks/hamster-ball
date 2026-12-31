@@ -30,6 +30,11 @@ export function isStandaloneDisplay(win: Window = window): boolean {
   return (win.navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
+/** True only when the manifest launched a fullscreen display mode (no system bars). */
+export function isFullscreenDisplayMode(win: Window = window): boolean {
+  return typeof win.matchMedia === 'function' && win.matchMedia('(display-mode: fullscreen)').matches;
+}
+
 /**
  * Drives the title-screen INSTALL APP button.
  *
