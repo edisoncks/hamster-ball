@@ -87,7 +87,7 @@ Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
 
 ## Install as an app (PWA)
 
-The built game ships a web app manifest (`public/manifest.json`), rendered capsule-ball icons, and a build-generated service worker (`dist/sw.js`). Open **OPTIONS** on the title screen and tap **INSTALL APP**: browsers that offer installation (`beforeinstallprompt`) get the native install dialog, while Android/iOS browsers without that event show the browser menu steps instead. You can also use the browser's own **Install app** / **Add to Home Screen** action. The installed app runs in a standalone landscape window, and after the first complete load it boots offline from the service-worker precache. A new deploy refreshes the cache on the next load.
+The built game ships a web app manifest (`public/manifest.json`), rendered capsule-ball icons, and a build-generated service worker (`dist/sw.js`). Open **OPTIONS** on the title screen and tap **INSTALL APP**: browsers that offer installation (`beforeinstallprompt`) get the native install dialog, while Android/iOS browsers without that event show the browser menu steps instead. You can also use the browser's own **Install app** / **Add to Home Screen** action. The manifest requests true fullscreen display (`display_override: ["fullscreen", "standalone"]`, with standalone as the fallback for browsers that cannot hide the status bar), so on Android Chromium the installed app launches in a landscape window without browser chrome or the system status bar. Existing installs may need to be removed and reinstalled to pick up a display-mode change. On iOS, home-screen web apps always show the status bar — that is a platform limitation; Safari also does not support the in-browser Fullscreen API. After the first complete load the installed app boots offline from the service-worker precache. A new deploy refreshes the cache on the next load.
 
 The favicon and app icons are rendered from the game's own 3D hamster ball (Nibbles in the gacha capsule) on a sky-blue badge with an ink outline.
 
@@ -100,11 +100,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.2.0`):
+2. Bump the version and lockfile without tagging yet (current release: `1.2.1`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.2.0` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.2.1` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.2.0 -m "Hamster Ball v1.2.0"`
+   `git tag -a v1.2.1 -m "Hamster Ball v1.2.1"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.

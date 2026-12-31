@@ -1091,9 +1091,12 @@ async function pwaRun(browser) {
     manifest.name === 'Hamster Ball' &&
       manifest.short_name === 'Hamster Ball' &&
       manifest.display === 'standalone' &&
+      Array.isArray(manifest.display_override) &&
+      manifest.display_override[0] === 'fullscreen' &&
+      manifest.display_override.includes('standalone') &&
       manifest.start_url === './' &&
       manifest.scope === './',
-    'manifest has name, standalone display, relative start_url and scope',
+    'manifest has name, fullscreen display_override (standalone fallback), relative start_url and scope',
   );
   const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
   const findIcon = (size, purpose) =>
