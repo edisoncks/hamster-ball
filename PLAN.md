@@ -39,7 +39,7 @@ Milestone checklist. All milestones are complete.
 ## M5 — UI screens and persistence
 - [x] Title, stage intro, countdown, round results, match results
 - [x] Help overlay, pause overlay, difficulty cycle, mute toggle
-- [x] localStorage persistence for difficulty and mute
+- [x] localStorage persistence for difficulty, mute, FPS toggle, match settings and fullscreen-prompt dismissal
 
 ## M6 — Visual polish
 - [x] Papercraft dioramas for all three stages + title turntable
@@ -57,12 +57,12 @@ Milestone checklist. All milestones are complete.
 ## M8 — Mobile, quality, accessibility
 - [x] Virtual joystick, DASH button with cooldown ring, pause button
 - [x] Portrait rotate gate, `?touch=1|0` overrides
-- [x] Quality presets high/low, adaptive buffer resolution
+- [x] Quality presets high/low, low-quality adaptive buffer resolution with native-locked high quality
 - [x] Reduced motion support, colour-blind icon shapes
 
 ## M9 — Tests, QA script, review, docs
-- [x] Vitest suites: physics, collision, scoring, match, stages, AI, audio, determinism (70 tests)
-- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (110 checks, 43 screenshots)
+- [x] Vitest suites: physics, collision, scoring, match, match settings, stages, AI, audio, gamepad, adaptive resolution, static batching, determinism (102 tests across 12 test files)
+- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (266 checks, 49 screenshots)
 - [x] Review screenshots, fix visible problems, re-run to green
 - [x] Final docs (README, AGENTS, PLAN) and tuning table
 
@@ -82,3 +82,4 @@ Milestone checklist. All milestones are complete.
 - [x] Static prop batching (stage + title props merged into vertex-coloured spatial batches) with deterministic before/after pixel verification
 - [x] Adaptive-resolution guardrails: active-play-only scaling, CPU-stall/hysteresis handling, native-locked high quality
 - [x] Mobile resting joystick ghost pad (dashed bottom-left hint, hidden while dragging, reduced-motion fallback) + QA checks and screenshot
+- [x] MIT license (`LICENSE`, `package.json` license field, README License section)

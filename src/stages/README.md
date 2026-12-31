@@ -14,8 +14,8 @@ A stage is a self-contained folder that owns its layout, hazard schedule,
 | `edgeDistance(x, z)` | Metres to the nearest edge, positive inside. Used by AI edge avoidance. |
 | `spawnPoints` | Four balanced spawn points, 90° apart, at least 3 m from every hazard at t = 0. |
 | `isDangerous(x, z, t)` | Pure function of play time t. Must agree with `fixedUpdate` hit tests. |
-| `fixedUpdate(dt, t, ctx)` | Hazard state machine, called once per fixed tick during play. Acts only through `SimContext`: `eliminate(id, cause)`, `setVelocity(id, vx, vz)`, `emit(event)`. |
-| `createVisual(scene, quality)` | Builds the diorama and returns `{ update(dt, t), dispose() }`. |
+| `fixedUpdate(dt, t, ctx)` | Hazard state machine, called once per fixed tick during play. Reads `time`, `tick` and `getBalls()` from `SimContext`, and acts only through it: `eliminate(id, cause)`, `setVelocity(id, vx, vz, { cancelDash? })`, `emit(event)`. |
+| `createVisual(scene, quality)` | Builds the diorama and returns `{ update(dt, t), dispose() }`. Static opaque props are merged into vertex-coloured spatial batches with `mergeStaticByQuadrant`; moving groups and transparent overlays stay separate. |
 | `getDebugState()` | JSON-serializable hazard state for snapshots. |
 
 `createStage(id, seed)` in `registry.ts` constructs a fresh stage instance per

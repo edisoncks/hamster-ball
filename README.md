@@ -1,6 +1,6 @@
 # Hamster Ball
 
-A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage or into a hazard to score. Rounds last 60 seconds. Six rounds, three stages, one winner.
+A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage or into a hazard to score. By default rounds last 60 seconds and a match is six rounds across three stages; both are configurable in Match Setup. One winner.
 
 Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. The game loads no image or audio files at runtime (the bundle contains only the rendered favicon/PWA icons and the social preview card in `public/`). It is installable as a PWA and plays offline after the first load.
 
@@ -9,7 +9,7 @@ Everything you see is procedural geometry and canvas-painted floor patterns. Eve
 ## Quick start
 
 ```bash
-npm install        # exact install from the pinned lockfile
+npm ci             # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
@@ -24,7 +24,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
 - **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T. **FPS counter** — F (or the SHOW FPS toggle in OPTIONS on the title or pause menu; the choice is saved).
-- **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses. On menus (title, help, pause, match results): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back (closes help, resumes from pause). Start starts a match on the title, skips intros and pauses/resumes during play.
+- **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses/resumes. On menus (title, match setup, options panel, install steps, help, pause, match results, fullscreen prompt): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back. Start opens Match Setup on the title, starts from Match Setup, skips intros and pauses/resumes during play.
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 
