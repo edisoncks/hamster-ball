@@ -247,6 +247,22 @@ async function fastForwardToMatchResults(page) {
 async function desktopRun(browser, quality, full) {
   console.log(`\n=== Desktop flow (${quality}) ===`);
   const { context, page } = await newPage(browser, `desktop-${quality}`);
+  // deterministic Fullscreen API stub for headless Chromium
+  await page.addInitScript(() => {
+    let fsEl = null;
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsEl, configurable: true });
+    Element.prototype.requestFullscreen = function () {
+      fsEl = this;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+    Document.prototype.exitFullscreen = function () {
+      fsEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+  });
   await page.goto(`${BASE}/?qa=1&seed=42&quality=${quality}${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(800);
@@ -289,6 +305,11 @@ async function desktopRun(browser, quality, full) {
   // title menu keeps only the three main actions
   const titleButtons = (await page.locator('.title-screen .menu-buttons .btn').allTextContents()).map((t) => t.trim());
   check(titleButtons.join(',') === 'START MATCH,HELP,OPTIONS', `title menu has 3 buttons (${titleButtons.join(', ')})`);
+  const legendCopy = ((await page.locator('.title-screen .legend').textContent()) ?? '').replace(/\s+/g, ' ');
+  check(
+    legendCopy.includes('Fullscreen') && !legendCopy.includes('FPS'),
+    'title legend maps F to Fullscreen instead of the FPS counter',
+  );
 
   // options panel: difficulty segments, sound, FPS, fullscreen, install entry
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
@@ -400,10 +421,20 @@ async function desktopRun(browser, quality, full) {
   );
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(220);
-  check(await page.locator('.fps-counter').isVisible(), 'F key shows the FPS counter');
+  check(
+    !(await page.locator('.fps-counter').isVisible()) &&
+      (await page.evaluate(() => !!document.fullscreenElement)) &&
+      (await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()),
+    'F enters fullscreen without changing the FPS counter',
+  );
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(220);
-  check(!(await page.locator('.fps-counter').isVisible()), 'F key hides the FPS counter');
+  check(
+    !(await page.locator('.fps-counter').isVisible()) &&
+      (await page.evaluate(() => !document.fullscreenElement)) &&
+      (await page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).isVisible()),
+    'F leaves fullscreen and keeps the FPS counter hidden',
+  );
 
   // close the options panel
   await page.getByRole('button', { name: 'DONE' }).click();
@@ -513,6 +544,11 @@ async function desktopRun(browser, quality, full) {
   await page.keyboard.press('KeyH');
   await page.waitForTimeout(180);
   check(await page.locator('.help-overlay').isVisible(), 'H opens the help overlay');
+  const helpCopy = (await page.textContent('.help-panel')) ?? '';
+  check(
+    helpCopy.includes('Toggle fullscreen') && !helpCopy.includes('FPS counter'),
+    'help panel lists F as fullscreen toggle instead of the FPS counter',
+  );
   await shot(page, `help-${quality}.png`);
   await page.getByRole('button', { name: 'CLOSE' }).click();
   await page.waitForTimeout(150);
@@ -718,14 +754,24 @@ async function mobileRun(browser) {
   await shot(page, 'mobile-fullscreen-prompt.png');
   await page.getByRole('button', { name: 'NOT NOW' }).click();
   await page.waitForTimeout(200);
-  check(!(await page.locator('.fullscreen-prompt').isVisible()), 'NOT NOW dismisses the fullscreen prompt');
+  check(
+    !(await page.locator('.fullscreen-prompt').isVisible()) &&
+      !(await page.evaluate(() => !!document.fullscreenElement)),
+    'NOT NOW dismisses the fullscreen prompt without entering fullscreen',
+  );
   check((await page.evaluate(() => localStorage.getItem('hamster-ball-fullscreen-ask'))) === '0', 'fullscreen dismissal is remembered');
   await page.reload({ waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(450);
   check(!(await page.locator('.fullscreen-prompt').isVisible()), 'fullscreen prompt stays dismissed after reload');
+  // With the prompt dismissed, the first tap on the page enters fullscreen automatically.
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(220);
+  check(
+    (await page.evaluate(() => !!document.fullscreenElement)) &&
+      (await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()),
+    'first tap enters fullscreen automatically when the prompt is dismissed',
+  );
   const mobileOptFit = await page.evaluate(() => {
     const el = document.querySelector('.options-panel');
     return { h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, vh: innerHeight };
@@ -734,8 +780,14 @@ async function mobileRun(browser) {
     mobileOptFit.sh <= mobileOptFit.ch + 1 && mobileOptFit.h <= mobileOptFit.vh,
     `options panel fits without scrolling on 844×390 (${mobileOptFit.h}/${mobileOptFit.vh} px)`,
   );
+  await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.waitForTimeout(220);
+  check(
+    (await page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).isVisible()) &&
+      (await page.evaluate(() => !document.fullscreenElement)),
+    'EXIT FULLSCREEN returns to windowed mode',
+  );
   const optFsBtn = page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' });
-  check(await optFsBtn.isVisible(), 'title has a FULLSCREEN button in the options panel');
   await optFsBtn.click();
   await page.waitForTimeout(220);
   check(
@@ -745,11 +797,6 @@ async function mobileRun(browser) {
   );
   await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
   await page.waitForTimeout(220);
-  check(
-    (await page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).isVisible()) &&
-      (await page.evaluate(() => !document.fullscreenElement)),
-    'EXIT FULLSCREEN returns to windowed mode',
-  );
   await page.getByRole('button', { name: 'DONE' }).click();
   await page.waitForTimeout(180);
   check(!(await page.locator('.options-overlay').isVisible()), 'DONE closes options on touch layout');
@@ -877,6 +924,36 @@ async function mobileRun(browser) {
   check(st.touch === false, '?touch=0 forces keyboard layout');
   check(!(await kb.page.locator('.mobile-ui').isVisible().catch(() => false)), '?touch=0 hides mobile controls');
   await kb.context.close();
+
+  // Without the Fullscreen API (e.g. iPhone Safari), the F hint, help row and FULLSCREEN button hide.
+  const noFs = await newPage(browser, 'no-fullscreen', { width: 1280, height: 720 });
+  await noFs.page.addInitScript(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+  });
+  await noFs.page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
+  await waitGame(noFs.page);
+  await noFs.page.waitForTimeout(380);
+  const fsLegend = noFs.page.locator('.title-screen .legend .legend-item', { hasText: 'Fullscreen' });
+  const muteLegend = noFs.page.locator('.title-screen .legend .legend-item', { hasText: 'Mute' });
+  await noFs.page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await noFs.page.waitForTimeout(150);
+  check(
+    (await fsLegend.isHidden()) &&
+      (await muteLegend.isVisible()) &&
+      (await noFs.page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).isHidden()),
+    'F hint and FULLSCREEN button hide when the Fullscreen API is unavailable',
+  );
+  await noFs.page.keyboard.press('Escape');
+  await noFs.page.waitForTimeout(150);
+  await noFs.page.keyboard.press('KeyH');
+  await noFs.page.waitForTimeout(180);
+  const helpFsRow = noFs.page.locator('.help-panel .help-list li', { hasText: 'Toggle fullscreen' });
+  const helpMuteRow = noFs.page.locator('.help-panel .help-list li', { hasText: 'Mute' });
+  check(
+    (await helpFsRow.isHidden()) && (await helpMuteRow.isVisible()),
+    'help panel hides the F fullscreen row when the Fullscreen API is unavailable',
+  );
+  await noFs.context.close();
 }
 
 // ---------------------------------------------------------------- gamepad flow (stubbed Gamepad API)
@@ -1743,6 +1820,37 @@ async function qualityRun(browser) {
     'match resumes cleanly after a live quality switch',
   );
   await context.close();
+
+  // High-DPI screens: the drawing buffer follows the device pixel ratio, not 1×.
+  const hidpi = await newPage(
+    browser,
+    'quality-hidpi',
+    { width: 844, height: 390 },
+    { deviceScaleFactor: 3, hasTouch: true, isMobile: true },
+  );
+  const hidpiSize = () =>
+    hidpi.page.evaluate(() => {
+      const c = document.getElementById('game-canvas');
+      return { w: c.width, h: c.height, dpr: devicePixelRatio };
+    });
+  await hidpi.page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=high`, { waitUntil: 'load' });
+  await waitGame(hidpi.page);
+  await hidpi.page.waitForTimeout(450);
+  const hdHigh = await getState(hidpi.page);
+  let hd = await hidpiSize();
+  check(
+    hd.dpr === 3 && hdHigh.quality === 'high' && hd.w === 1688 && hd.h === 780,
+    `HIGH on a 3× phone renders at 2× DPR (${hd.w}×${hd.h} @ ${hd.dpr}×)`,
+  );
+  await hidpi.page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
+  await waitGame(hidpi.page);
+  await hidpi.page.waitForTimeout(450);
+  hd = await hidpiSize();
+  check(
+    hd.w === 1266 && hd.h === 585,
+    `LOW on a 3× phone caps at 1.5× DPR (${hd.w}×${hd.h})`,
+  );
+  await hidpi.context.close();
 }
 
 // ---------------------------------------------------------------- localization + paged options
@@ -1839,6 +1947,11 @@ async function languageRun(browser) {
   check(
     zhTitleText === '仓鼠球' && zhTitleA === '仓鼠' && zhTabTitle === '仓鼠球',
     `Chinese title shows 仓鼠球 only and the tab title matches (${zhTitleText} · ${zhTabTitle})`,
+  );
+  const zhLegendCopy = ((await page.locator('.title-screen .legend').textContent()) ?? '').replace(/\s+/g, ' ');
+  check(
+    zhLegendCopy.includes('全屏') && !zhLegendCopy.includes('FPS'),
+    'Chinese title legend maps F to 全屏',
   );
   await shot(page, 'title-zh.png');
 

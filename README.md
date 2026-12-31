@@ -13,7 +13,7 @@ npm ci             # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (120 tests)
+npm test           # Vitest unit tests (125 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -23,7 +23,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
-- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T. **FPS counter** — F (or the Show FPS selector in OPTIONS on the title or pause menu; the choice is saved).
+- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Fullscreen** — F (when the browser supports it). **Telemetry overlay** — T. **FPS counter** — the Show FPS selector in OPTIONS on the title or pause menu (the choice is saved).
 - **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses/resumes. On menus (title, match setup, options panel, language picker, install steps, help, pause, match results, fullscreen prompt): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back. Start opens Match Setup on the title, starts from Match Setup, skips intros and pauses/resumes during play.
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
@@ -59,8 +59,8 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
   - `?quality=low|high` — force a quality preset for that load (overrides the saved choice; touch devices default to low). Changing quality in OPTIONS clears this override and saves the new choice.
   - `?lang=en|zh` — force English or Simplified Chinese for that load (overrides the saved language preference). Choosing a language in the picker clears this override and saves the choice.
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
-  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`). QA-only `?scale=<0.25..1>` lowers the WebGL drawing-buffer scale for fast logic runs; screenshots temporarily switch back to scale 1.
-- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
+  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`). QA-only `?scale=<0.25..1>` multiplies the WebGL drawing-buffer ratio (0.5 halves it) for fast logic runs; screenshots temporarily set it back to 1, which keeps the selected quality's DPR.
+- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu. "NOT NOW" hides the prompt and disables auto-fullscreen for that session and is remembered; on later launches the prompt stays hidden and the first tap on the page enters fullscreen automatically (mobile browsers require a tap before the Fullscreen API runs, which also covers home-screen shortcuts opened inside Brave). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
 
@@ -72,7 +72,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ## Rendering and performance
 
-Static stage and title props are merged into a few spatial vertex-coloured batches, keeping the same geometry, shadows and colours with far fewer draw calls. High quality always renders the 3D view at native drawing-buffer resolution; low quality can step down only after sustained slow frames during visible, focused, active play (never on menus, pauses or CPU stalls).
+Static stage and title props are merged into a few spatial vertex-coloured batches, keeping the same geometry, shadows and colours with far fewer draw calls. High quality always renders the 3D view at its DPR-capped resolution (up to 2× the device pixel ratio); low quality can step down only after sustained slow frames during visible, focused, active play (never on menus, pauses or CPU stalls).
 
 The **Quality** segments in OPTIONS → **Display & Audio** (or `?quality=high|low`) choose the preset: HIGH uses DPR up to 2, MSAA, a 2048² shadow map, full particles and props; LOW caps the buffer at 1280×720, disables MSAA, uses a 1024² shadow map with blob shadows on balls, ×0.45 particles and ×0.55 decorative props. Switching applies immediately from the title or pause menu without losing match state.
 
@@ -80,7 +80,7 @@ The **Quality** segments in OPTIONS → **Display & Audio** (or `?quality=high|l
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 120 unit tests (Vitest, no browser needed)
+npm test            # 125 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 node scripts/qa.mjs --only=language,desktop-high   # run selected QA flows only
@@ -107,11 +107,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.4.0`):
+2. Bump the version and lockfile without tagging yet (current release: `1.5.0`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.4.0` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.5.0` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.4.0 -m "Hamster Ball v1.4.0"`
+   `git tag -a v1.5.0 -m "Hamster Ball v1.5.0"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.

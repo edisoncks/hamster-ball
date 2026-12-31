@@ -31,7 +31,7 @@ import { deriveSeed } from '../core/rng';
 import { ROSTER } from '../core/roster';
 import type { InputState } from '../core/types';
 import { APP_VERSION, BUILD_ID } from '../core/version';
-import { resolveQuality, type QualityLevel, type VisualQuality } from '../core/visual-quality';
+import { computeRenderRatio, resolveQuality, type QualityLevel, type VisualQuality } from '../core/visual-quality';
 import {
   isFullscreen,
   isFullscreenSupported,
@@ -39,7 +39,7 @@ import {
   requestFullscreen,
   toggleFullscreen,
 } from '../mobile/fullscreen';
-import { InstallManager } from '../mobile/install';
+import { InstallManager, isStandaloneDisplay } from '../mobile/install';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
 import {
   hamsterName,
@@ -235,6 +235,8 @@ export class Game {
   private locale: Locale;
   private readonly reducedMotion: boolean;
   private readonly fullscreenSupported: boolean;
+  private autoFullscreenArmed = false;
+  private fullscreenDeclined = false;
   private readonly stopFullscreenWatch: () => void;
   private rafId = 0;
   private disposed = false;
@@ -556,6 +558,7 @@ export class Game {
     window.removeEventListener('wheel', this.notePointerActivity);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.setCursorHidden(false);
+    this.disarmAutoFullscreen();
     this.stopFullscreenWatch();
     this.install.dispose();
     this.keyboard.dispose();
@@ -600,12 +603,14 @@ export class Game {
   private applySize(): void {
     const cssW = Math.max(1, window.innerWidth);
     const cssH = Math.max(1, window.innerHeight);
-    let ratio = Math.min(window.devicePixelRatio || 1, this.quality.dprCap) * this.resScale;
-    if (this.quality.pixelBudget) {
-      ratio = Math.min(ratio, this.quality.pixelBudget.width / cssW, this.quality.pixelBudget.height / cssH);
-    }
-    ratio = Math.min(ratio, this.qaRenderScale);
-    ratio = Math.max(0.25, ratio);
+    const ratio = computeRenderRatio({
+      devicePixelRatio: window.devicePixelRatio || 1,
+      cssWidth: cssW,
+      cssHeight: cssH,
+      quality: this.quality,
+      resScale: this.resScale,
+      qaScale: this.qaRenderScale,
+    });
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(Math.max(1, Math.round(cssW * ratio)), Math.max(1, Math.round(cssH * ratio)), false);
     this.cameraRig.resize(cssW / cssH);
@@ -682,6 +687,8 @@ export class Game {
   }
 
   private dismissFullscreenPrompt(): void {
+    this.fullscreenDeclined = true;
+    this.disarmAutoFullscreen();
     try {
       localStorage.setItem(STORAGE_KEYS.fullscreenAsk, '0');
     } catch {
@@ -690,6 +697,30 @@ export class Game {
     this.screens.setFullscreenPrompt(false);
     this.audio.click();
   }
+
+  /**
+   * Arm a one-shot first tap that enters fullscreen. Mobile browsers only grant the
+   * Fullscreen API from a user gesture, so a home-screen shortcut opened in a browser
+   * shell cannot go fullscreen until the player first touches the title screen.
+   */
+  private armAutoFullscreen(): void {
+    if (this.autoFullscreenArmed || this.fullscreenDeclined) return;
+    if (!this.opts.touchMode || !this.fullscreenSupported || isStandaloneDisplay() || isFullscreen()) return;
+    this.autoFullscreenArmed = true;
+    window.addEventListener('click', this.autoFullscreenGesture, { capture: true });
+  }
+
+  private disarmAutoFullscreen(): void {
+    if (!this.autoFullscreenArmed) return;
+    this.autoFullscreenArmed = false;
+    window.removeEventListener('click', this.autoFullscreenGesture, { capture: true });
+  }
+
+  private readonly autoFullscreenGesture = (): void => {
+    const shouldRequest = this.fullscreenSupported && !isFullscreen();
+    this.disarmAutoFullscreen();
+    if (shouldRequest) void requestFullscreen();
+  };
 
   private async handleFullscreenButton(): Promise<void> {
     this.audio.click();
@@ -706,7 +737,10 @@ export class Game {
   private handleFullscreenChange(): void {
     const on = isFullscreen();
     this.screens.setFullscreenLabel(on);
-    if (on) this.screens.setFullscreenPrompt(false);
+    if (on) {
+      this.disarmAutoFullscreen();
+      this.screens.setFullscreenPrompt(false);
+    }
     this.applySize();
     this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
@@ -731,8 +765,11 @@ export class Game {
     this.audio.click();
   }
 
-  private toggleFps(): void {
-    this.setFpsOn(!this.showFps);
+  private toggleFullscreenFromKey(): void {
+    if (this.fullscreenSupported) {
+      this.audio.click();
+      void toggleFullscreen();
+    }
   }
 
   private openMatchSetup(): void {
@@ -1090,7 +1127,9 @@ export class Game {
     }
   };
 
-  private handleAction(action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fps'): void {
+  private handleAction(
+    action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fullscreen',
+  ): void {
     this.unlockAudio();
     if (this.screens.isLanguagePickerVisible()) {
       if (action === 'pause') {
@@ -1132,8 +1171,8 @@ export class Game {
         this.telemetryVisible = !this.telemetryVisible;
         this.telemetryEl.hidden = !this.telemetryVisible;
         break;
-      case 'fps':
-        this.toggleFps();
+      case 'fullscreen':
+        this.toggleFullscreenFromKey();
         break;
     }
   }
@@ -1205,7 +1244,10 @@ export class Game {
     this.screens.setPause(false);
     this.screens.setHelp(false);
     this.screens.showTitle();
-    this.screens.setFullscreenPrompt(this.shouldAskFullscreen());
+    const askFullscreen = this.shouldAskFullscreen();
+    this.screens.setFullscreenPrompt(askFullscreen);
+    if (askFullscreen) this.disarmAutoFullscreen();
+    else this.armAutoFullscreen();
     this.hud.hide();
     this.mobile?.hide();
     this.audio.setDuck(false);

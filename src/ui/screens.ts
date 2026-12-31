@@ -119,6 +119,8 @@ export class Screens {
   private readonly fullscreenBtns: HTMLButtonElement[] = [];
   private readonly installBtn: HTMLButtonElement;
   private readonly fullscreenBtn: HTMLButtonElement;
+  private readonly legendFullscreenItem: HTMLElement;
+  private readonly helpFullscreenItem: HTMLElement;
   private readonly installSteps: HTMLElement;
   private readonly installNote: HTMLElement;
 
@@ -158,22 +160,22 @@ export class Screens {
     menu.appendChild(btnRow);
 
     const legend = el('div', 'legend');
-    const items: Array<[string, string]> = [
-      [t('legend.moveKey'), t('legend.move')],
-      [t('legend.dashKey'), t('legend.dash')],
-      [t('legend.pauseKey'), t('legend.pause')],
-      [t('legend.restartKey'), t('legend.restart')],
-      [t('legend.helpKey'), t('legend.help')],
-      [t('legend.muteKey'), t('legend.mute')],
-      [t('legend.fpsKey'), t('legend.fps')],
-      [t('legend.gamepadKey'), t('legend.gamepad')],
-    ];
-    for (const [key, label] of items) {
+    const legendItem = (key: string, label: string): HTMLElement => {
       const item = el('span', 'legend-item');
       item.appendChild(el('kbd', '', key));
       item.appendChild(el('span', '', label));
-      legend.appendChild(item);
-    }
+      return item;
+    };
+    legend.append(
+      legendItem(t('legend.moveKey'), t('legend.move')),
+      legendItem(t('legend.dashKey'), t('legend.dash')),
+      legendItem(t('legend.pauseKey'), t('legend.pause')),
+      legendItem(t('legend.restartKey'), t('legend.restart')),
+      legendItem(t('legend.helpKey'), t('legend.help')),
+      legendItem(t('legend.muteKey'), t('legend.mute')),
+    );
+    this.legendFullscreenItem = legendItem(t('legend.fullscreenKey'), t('legend.fullscreen'));
+    legend.append(this.legendFullscreenItem, legendItem(t('legend.gamepadKey'), t('legend.gamepad')));
     menu.appendChild(legend);
     this.titleScreen.appendChild(menu);
     const versionBadge = el('div', 'version-badge', formatVersion());
@@ -241,23 +243,27 @@ export class Screens {
     const c1 = el('div', 'help-col');
     c1.appendChild(el('h3', '', t('help.controls')));
     const controlsList = el('ul', 'help-list');
-    for (const [k, v] of [
-      [t('help.controls.moveKey'), t('help.controls.move')],
-      [t('help.controls.dashKey'), t('help.controls.dash')],
-      [t('help.controls.pauseKey'), t('help.controls.pause')],
-      [t('help.controls.restartKey'), t('help.controls.restart')],
-      [t('help.controls.helpKey'), t('help.controls.help')],
-      [t('help.controls.muteKey'), t('help.controls.mute')],
-      [t('help.controls.fpsKey'), t('help.controls.fps')],
-      [t('help.controls.telemetryKey'), t('help.controls.telemetry')],
-      [t('help.controls.optionsKey'), t('help.controls.options')],
-      [t('help.controls.gamepadKey'), t('help.controls.gamepad')],
-    ]) {
+    const helpItem = (k: string, v: string): HTMLElement => {
       const li = el('li', '');
       li.appendChild(el('kbd', '', k));
       li.appendChild(document.createTextNode(` ${v}`));
-      controlsList.appendChild(li);
-    }
+      return li;
+    };
+    controlsList.append(
+      helpItem(t('help.controls.moveKey'), t('help.controls.move')),
+      helpItem(t('help.controls.dashKey'), t('help.controls.dash')),
+      helpItem(t('help.controls.pauseKey'), t('help.controls.pause')),
+      helpItem(t('help.controls.restartKey'), t('help.controls.restart')),
+      helpItem(t('help.controls.helpKey'), t('help.controls.help')),
+      helpItem(t('help.controls.muteKey'), t('help.controls.mute')),
+    );
+    this.helpFullscreenItem = helpItem(t('help.controls.fullscreenKey'), t('help.controls.fullscreen'));
+    controlsList.append(
+      this.helpFullscreenItem,
+      helpItem(t('help.controls.telemetryKey'), t('help.controls.telemetry')),
+      helpItem(t('help.controls.optionsKey'), t('help.controls.options')),
+      helpItem(t('help.controls.gamepadKey'), t('help.controls.gamepad')),
+    );
     c1.appendChild(controlsList);
 
     const c2 = el('div', 'help-col');
@@ -732,6 +738,8 @@ export class Screens {
 
   setFullscreenAvailable(available: boolean): void {
     this.fullscreenBtn.hidden = !available;
+    this.legendFullscreenItem.hidden = !available;
+    this.helpFullscreenItem.hidden = !available;
     if (!available) this.fullscreenPrompt.hidden = true;
   }
 

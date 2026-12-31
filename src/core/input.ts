@@ -22,7 +22,7 @@ export function worldToInput(wx: number, wz: number, yaw = 0): [number, number] 
   return [wx * c - wz * s, -wx * s - wz * c];
 }
 
-export type ActionKey = 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fps';
+export type ActionKey = 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fullscreen';
 
 const MOVE_KEYS = new Set([
   'KeyW',
@@ -79,7 +79,7 @@ export class KeyboardState {
         this.onAction?.('telemetry');
         break;
       case 'KeyF':
-        this.onAction?.('fps');
+        this.onAction?.('fullscreen');
         break;
       default:
         break;

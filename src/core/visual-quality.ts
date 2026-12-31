@@ -43,6 +43,36 @@ export function resolveQuality(level: QualityLevel): VisualQuality {
   };
 }
 
+export interface RenderRatioInput {
+  devicePixelRatio: number;
+  cssWidth: number;
+  cssHeight: number;
+  quality: VisualQuality;
+  /** Adaptive drawing-buffer scale (always 1 on high quality). */
+  resScale: number;
+  /** QA-only multiplier; 1 outside QA runs. */
+  qaScale: number;
+}
+
+/**
+ * Drawing-buffer pixels per CSS pixel: device pixel ratio capped by the preset,
+ * multiplied by the adaptive and QA scales, limited by the preset pixel budget,
+ * and floored at 0.25. The QA scale is a multiplier, so 1 leaves the preset intact.
+ */
+export function computeRenderRatio(input: RenderRatioInput): number {
+  const { devicePixelRatio, cssWidth, cssHeight, quality, resScale, qaScale } = input;
+  let ratio = Math.min(devicePixelRatio || 1, quality.dprCap) * resScale;
+  if (quality.pixelBudget) {
+    ratio = Math.min(
+      ratio,
+      quality.pixelBudget.width / Math.max(1, cssWidth),
+      quality.pixelBudget.height / Math.max(1, cssHeight),
+    );
+  }
+  ratio *= qaScale;
+  return Math.max(0.25, ratio);
+}
+
 /** Read the saved quality choice, if any. */
 export function loadStoredQuality(): QualityLevel | null {
   try {
