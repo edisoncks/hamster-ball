@@ -92,6 +92,7 @@ export const STORAGE_KEYS = {
   fps: 'hamster-ball-fps',
   fullscreenAsk: 'hamster-ball-fullscreen-ask',
   matchSettings: 'hamster-ball-match',
+  quality: 'hamster-ball-quality',
 } as const;
 
 export const CAMERA = {

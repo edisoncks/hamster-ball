@@ -1,3 +1,5 @@
+import { STORAGE_KEYS } from './config';
+
 export type QualityLevel = 'high' | 'low';
 
 export interface VisualQuality {
@@ -41,11 +43,25 @@ export function resolveQuality(level: QualityLevel): VisualQuality {
   };
 }
 
-/** `?quality=low|high` overrides; otherwise touch devices start low. */
-export function parseQuality(search: string, isTouch: boolean): QualityLevel {
+/** Read the saved quality choice, if any. */
+export function loadStoredQuality(): QualityLevel | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.quality);
+    if (raw === 'high' || raw === 'low') return raw;
+  } catch {
+    /* storage may be unavailable */
+  }
+  return null;
+}
+
+/**
+ * Quality precedence: explicit `?quality=` override, then the saved choice,
+ * then the default (touch devices start low, others high).
+ */
+export function parseQuality(search: string, isTouch: boolean, stored: QualityLevel | null = null): QualityLevel {
   const q = new URLSearchParams(search).get('quality');
   if (q === 'low' || q === 'high') return q;
-  return isTouch ? 'low' : 'high';
+  return stored ?? (isTouch ? 'low' : 'high');
 }
 
 export function isTouchDevice(): boolean {

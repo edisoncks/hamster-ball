@@ -13,7 +13,7 @@ npm ci             # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (102 tests)
+npm test           # Vitest unit tests (108 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -51,11 +51,11 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ## UI and options
 
-- Title: **START MATCH**, **HELP**, **OPTIONS**. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) holds Difficulty (EASY / NORMAL / HARD segments), SOUND, SHOW FPS, FULLSCREEN and INSTALL APP. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it.
+- Title: **START MATCH**, **HELP**, **OPTIONS**. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) holds Difficulty (EASY / NORMAL / HARD segments), **Quality** (HIGH / LOW segments), SOUND, SHOW FPS, FULLSCREEN and INSTALL APP. Quality changes apply live and persist; see Rendering and performance below. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it. The small badge in the bottom-right of the title screen and the version line in OPTIONS show `v<version> · <build>` so you can tell whether a cached page is current.
 - URL options:
   - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`). Round 1 starts there, then the match continues through the selected arena pool.
   - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
-  - `?quality=low|high` — force a quality preset (touch devices start low).
+  - `?quality=low|high` — force a quality preset for that load (overrides the saved choice; touch devices default to low). Changing quality in OPTIONS clears this override and saves the new choice.
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
   - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script.
 - Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
@@ -72,11 +72,13 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 Static stage and title props are merged into a few spatial vertex-coloured batches, keeping the same geometry, shadows and colours with far fewer draw calls. High quality always renders the 3D view at native drawing-buffer resolution; low quality can step down only after sustained slow frames during visible, focused, active play (never on menus, pauses or CPU stalls).
 
+The **Quality** segments in OPTIONS (or `?quality=high|low`) choose the preset: HIGH uses DPR up to 2, MSAA, a 2048² shadow map, full particles and props; LOW caps the buffer at 1280×720, disables MSAA, uses a 1024² shadow map with blob shadows on balls, ×0.45 particles and ×0.55 decorative props. Switching applies immediately from the title or pause menu without losing match state.
+
 ## Commands and checks
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 102 unit tests (Vitest, no browser needed)
+npm test            # 108 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```
@@ -90,6 +92,22 @@ The built game ships a web app manifest (`public/manifest.json`), rendered capsu
 The favicon and app icons are rendered from the game's own 3D hamster ball (Nibbles in the gacha capsule) on a sky-blue badge with an ink outline.
 
 **Brave on Android:** Brave currently installs PWAs as home-screen shortcuts that open inside Brave instead of standalone apps (upstream issue [brave-browser #56133](https://github.com/brave/brave-browser/issues/56133)), and recent Brave builds hide the standalone Install entry. Use Chrome or Edge on Android for a standalone app, or enable `brave://flags/#android-install-any-page-as-diy-app-stopgap` in Brave to restore the install-as-app option.
+
+## Versioning and releases
+
+`package.json` `"version"` is the single source of truth (semantic versioning: PATCH for fixes/docs, MINOR for new features, MAJOR for incompatible changes). At build time Vite injects that version plus a build ID — the first 7 characters of `GITHUB_SHA` in GitHub Actions, or a timestamp for local builds — and the app displays `v<version> · <build>` on the title screen and in the Options panel. `window.__hamsterBall.getDebugState()` also exposes `version` and `build`.
+
+Release checklist:
+
+1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
+2. Bump the version and lockfile without tagging yet:
+   `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.1.0` (or include the bump in the feature/fix commit).
+4. Tag and push:
+   `git tag -a v1.1.0 -m "Hamster Ball v1.1.0"`
+   `git push && git push --tags`
+5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
+6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.
 
 ## Deploying to GitHub Pages
 

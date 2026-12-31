@@ -3,6 +3,8 @@ import { MATCH_LIMITS, type MatchSettings } from '../core/match-settings';
 import type { StandingRow } from '../round/scoring';
 import type { BallShape } from '../core/roster';
 import type { InstallPlatform } from '../mobile/install';
+import type { QualityLevel } from '../core/visual-quality';
+import { formatVersion } from '../core/version';
 import { PALETTE } from '../rendering/palette';
 import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
 
@@ -16,6 +18,7 @@ export interface ScreenCallbacks {
   onRoundLengthChange(delta: number): void;
   onStageToggle(stage: StageId): void;
   onDifficultySelect(d: Difficulty): void;
+  onQualitySelect(q: QualityLevel): void;
   onOptions(): void;
   onOptionsClose(): void;
   onInstall(): void;
@@ -74,6 +77,7 @@ export class Screens {
   readonly matchSetup: HTMLElement;
 
   private readonly difficultyBtns: HTMLButtonElement[] = [];
+  private readonly qualityBtns: HTMLButtonElement[] = [];
   private readonly roundsMinusBtn: HTMLButtonElement;
   private readonly roundsPlusBtn: HTMLButtonElement;
   private readonly timeMinusBtn: HTMLButtonElement;
@@ -136,6 +140,9 @@ export class Screens {
     }
     menu.appendChild(legend);
     this.titleScreen.appendChild(menu);
+    const versionBadge = el('div', 'version-badge', formatVersion());
+    versionBadge.setAttribute('aria-label', `Version ${formatVersion()}`);
+    this.titleScreen.appendChild(versionBadge);
     parent.appendChild(this.titleScreen);
 
     // --- stage intro -------------------------------------------------------------
@@ -304,6 +311,21 @@ export class Screens {
     diffRow.appendChild(seg);
     optPanel.appendChild(diffRow);
 
+    const qualityRow = el('div', 'opt-row');
+    qualityRow.appendChild(el('span', 'opt-label', 'Quality'));
+    const qseg = el('div', 'opt-seg');
+    for (const q of ['HIGH', 'LOW'] as const) {
+      const b = el('button', 'seg-btn', q);
+      b.type = 'button';
+      b.dataset.quality = q.toLowerCase();
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => cb.onQualitySelect(q.toLowerCase() as QualityLevel));
+      this.qualityBtns.push(b);
+      qseg.appendChild(b);
+    }
+    qualityRow.appendChild(qseg);
+    optPanel.appendChild(qualityRow);
+
     const optGrid = el('div', 'opt-grid');
     const soundBtn = makeButton('SOUND: ON', 'btn');
     this.muteBtns.push(soundBtn);
@@ -325,6 +347,7 @@ export class Screens {
     doneBtn.addEventListener('click', () => cb.onOptionsClose());
     optActions.appendChild(doneBtn);
     optPanel.appendChild(optActions);
+    optPanel.appendChild(el('div', 'options-version', formatVersion()));
 
     this.optionsOverlay.appendChild(optPanel);
     this.optionsOverlay.addEventListener('click', (e) => {
@@ -450,6 +473,14 @@ export class Screens {
   setDifficultyLabel(d: Difficulty): void {
     for (const b of this.difficultyBtns) {
       const active = b.dataset.difficulty === d;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  setQualityLabel(q: QualityLevel): void {
+    for (const b of this.qualityBtns) {
+      const active = b.dataset.quality === q;
       b.classList.toggle('on', active);
       b.setAttribute('aria-pressed', active ? 'true' : 'false');
     }

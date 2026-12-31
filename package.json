@@ -1,7 +1,7 @@
 {
   "name": "hamster-ball",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Hamster Ball - a procedural 3D sumo-style arena brawler for the browser",
   "license": "MIT",

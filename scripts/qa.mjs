@@ -10,7 +10,7 @@
  */
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +19,7 @@ const SHOTS = path.join(ROOT, 'docs', 'qa');
 const PORT = 4173;
 const BASE = `http://127.0.0.1:${PORT}`;
 const STAGES = ['pantry-press', 'counter-push', 'sunflower-spin'];
+const PKG_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 mkdirSync(SHOTS, { recursive: true });
 
@@ -214,9 +215,15 @@ async function desktopRun(browser, quality, full) {
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
   check(await page.locator('.options-overlay').isVisible(), 'OPTIONS opens the options panel');
-  const segCount = await page.locator('.options-overlay .seg-btn').count();
-  const activeDiff = (await page.locator('.options-overlay .seg-btn.on').textContent()) ?? '';
+  const segCount = await page.locator('.options-overlay .seg-btn[data-difficulty]').count();
+  const activeDiff = (await page.locator('.options-overlay .seg-btn[data-difficulty].on').textContent()) ?? '';
   check(segCount === 3 && activeDiff === 'NORMAL', `options panel shows 3 difficulty segments with NORMAL active (${activeDiff})`);
+  const qualitySegs = await page.locator('.options-overlay .seg-btn[data-quality]').count();
+  const activeQuality = (await page.locator('.options-overlay .seg-btn[data-quality].on').textContent()) ?? '';
+  check(
+    qualitySegs === 2 && activeQuality === quality.toUpperCase(),
+    `options panel shows 2 quality segments with ${quality.toUpperCase()} active (${activeQuality})`,
+  );
   const installBtn = page.locator('.options-overlay .btn.install');
   check(await installBtn.isHidden(), 'INSTALL APP stays hidden when the browser offers no install prompt');
 
@@ -842,7 +849,7 @@ async function gamepadRun(browser) {
   await press(A);
   await page.waitForTimeout(200);
   check(await page.locator('.options-overlay').isVisible(), 'OPTIONS reopens from the title');
-  // visible buttons: EASY, NORMAL, HARD, SOUND, SHOW FPS, FULLSCREEN, DONE
+  // visible buttons: EASY, NORMAL, HARD, HIGH, LOW, SOUND, SHOW FPS, FULLSCREEN, DONE
   await press(D_RIGHT); // NORMAL
   check((await focusText()) === 'NORMAL', `d-pad highlights NORMAL difficulty (${await focusText()})`);
   await press(D_RIGHT); // HARD
@@ -861,6 +868,24 @@ async function gamepadRun(browser) {
     'A switches difficulty back to NORMAL',
   );
   await press(D_RIGHT); // HARD
+  await press(D_RIGHT); // HIGH
+  check((await focusText()) === 'HIGH', `d-pad reaches HIGH quality (${await focusText()})`);
+  await press(D_RIGHT); // LOW
+  check((await focusText()) === 'LOW', 'd-pad reaches LOW quality');
+  await press(A);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-quality'))) === 'low' &&
+      (await page.getByRole('button', { name: 'LOW', exact: true }).getAttribute('aria-pressed')) === 'true',
+    'A switches quality to LOW',
+  );
+  await press(D_LEFT); // HIGH
+  await press(A);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-quality'))) === 'high' &&
+      (await page.getByRole('button', { name: 'HIGH', exact: true }).getAttribute('aria-pressed')) === 'true',
+    'A switches quality back to HIGH',
+  );
+  await press(D_RIGHT); // LOW
   await press(D_RIGHT); // SOUND
   check((await focusText()) === 'SOUND: ON', `d-pad reaches the sound toggle (${await focusText()})`);
   await press(A);
@@ -1153,9 +1178,10 @@ async function pwaRun(browser) {
   check(
     (await page.locator('.options-overlay').isVisible()) &&
       optionsText.includes('Difficulty') &&
+      optionsText.includes('Quality') &&
       optionsText.includes('SOUND') &&
       optionsText.includes('SHOW FPS'),
-    'OPTIONS opens the panel with difficulty, sound and FPS controls',
+    'OPTIONS opens the panel with difficulty, quality, sound and FPS controls',
   );
   const installBtn = page.locator('.options-overlay .btn.install');
   check(await installBtn.isHidden(), 'INSTALL APP stays hidden until the browser offers install');
@@ -1350,6 +1376,143 @@ async function matchSetupRun(browser) {
   await context.close();
 }
 
+// ---------------------------------------------------------------- quality options + version
+async function qualityRun(browser) {
+  console.log('\n=== Quality options + version ===');
+  const { context, page } = await newPage(browser, 'quality', { width: 1440, height: 900 });
+  const canvasSize = () =>
+    page.evaluate(() => {
+      const c = document.getElementById('game-canvas');
+      return { w: c.width, h: c.height };
+    });
+  const openOptions = async () => {
+    await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+    await page.waitForTimeout(180);
+  };
+  const closeOptions = async () => {
+    await page.getByRole('button', { name: 'DONE' }).click();
+    await page.waitForTimeout(180);
+  };
+  const qBtn = (label) => page.locator('.options-overlay .seg-btn[data-quality]', { hasText: label });
+
+  await page.goto(`${BASE}/?qa=1&seed=42`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(700);
+  let st = await getState(page);
+  const badge = ((await page.textContent('.version-badge')) ?? '').trim();
+  check(
+    st.quality === 'high' &&
+      st.version === PKG_VERSION &&
+      badge === `v${st.version} · ${st.build}` &&
+      /^v\d+\.\d+\.\d+ · \S+$/.test(badge),
+    `desktop defaults to HIGH and shows version ${badge}`,
+  );
+  let size = await canvasSize();
+  check(size.w === 1440 && size.h === 900, `HIGH uses the full native drawing buffer (${size.w}×${size.h})`);
+
+  await openOptions();
+  check(
+    (await page.locator('.options-overlay .seg-btn[data-quality]').count()) === 2 &&
+      (await qBtn('HIGH').getAttribute('aria-pressed')) === 'true' &&
+      (await qBtn('LOW').getAttribute('aria-pressed')) === 'false',
+    'options panel shows HIGH/LOW quality with HIGH active on desktop',
+  );
+  check(
+    ((await page.textContent('.options-version')) ?? '').trim() === badge,
+    'options panel shows the same version label as the title',
+  );
+  await shot(page, 'options-quality-high.png');
+
+  await qBtn('LOW').click();
+  await page.waitForTimeout(500);
+  st = await getState(page);
+  size = await canvasSize();
+  check(
+    st.quality === 'low' &&
+      (await qBtn('LOW').getAttribute('aria-pressed')) === 'true' &&
+      (await qBtn('HIGH').getAttribute('aria-pressed')) === 'false' &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-quality'))) === 'low',
+    'selecting LOW switches quality live and persists it',
+  );
+  check(
+    size.w === 1152 && size.h === 720,
+    `LOW caps the drawing buffer to the 1280×720 budget (${size.w}×${size.h})`,
+  );
+  let v = await canvasVariance(page);
+  check(v.variance > 10, `title canvas still renders after switching to LOW (var ${v.variance.toFixed(0)})`);
+  await shot(page, 'options-quality-low.png');
+
+  await closeOptions();
+  await page.goto(`${BASE}/?qa=1&seed=42`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(500);
+  st = await getState(page);
+  size = await canvasSize();
+  check(st.quality === 'low' && size.w === 1152 && size.h === 720, 'saved LOW persists across reload without a URL parameter');
+  await openOptions();
+  check((await qBtn('LOW').getAttribute('aria-pressed')) === 'true', 'saved LOW is shown active in Options after reload');
+  await qBtn('HIGH').click();
+  await page.waitForTimeout(500);
+  st = await getState(page);
+  size = await canvasSize();
+  check(
+    st.quality === 'high' &&
+      size.w === 1440 &&
+      size.h === 900 &&
+      (await qBtn('HIGH').getAttribute('aria-pressed')) === 'true' &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-quality'))) === 'high',
+    'selecting HIGH restores the native buffer live and persists',
+  );
+  await closeOptions();
+
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=low`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(500);
+  check((await getState(page)).quality === 'low', '?quality=low overrides the saved HIGH setting on boot');
+  await openOptions();
+  check((await qBtn('LOW').getAttribute('aria-pressed')) === 'true', 'URL override is reflected in the Options panel');
+  await qBtn('HIGH').click();
+  await page.waitForTimeout(500);
+  st = await getState(page);
+  size = await canvasSize();
+  check(
+    st.quality === 'high' &&
+      !new URL(page.url()).searchParams.has('quality') &&
+      size.w === 1440 &&
+      size.h === 900 &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-quality'))) === 'high',
+    'choosing HIGH in Options clears the URL override and saves the choice',
+  );
+  await closeOptions();
+
+  // Live quality switch from the pause menu keeps the match intact and resumes cleanly.
+  await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(180);
+  await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  await qBtn('LOW').click();
+  await page.waitForTimeout(500);
+  const pausedLow = await getState(page);
+  check(
+    pausedLow.paused && pausedLow.screen === 'playing' && pausedLow.quality === 'low',
+    'switching quality from pause keeps the match paused and running',
+  );
+  await closeOptions();
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(400);
+  const resumed = await getState(page);
+  v = await canvasVariance(page);
+  check(
+    !resumed.paused && resumed.tick > pausedLow.tick && resumed.quality === 'low' && v.variance > 10,
+    'match resumes cleanly after a live quality switch',
+  );
+  await context.close();
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   await startServer();
@@ -1357,6 +1520,7 @@ async function main() {
   try {
     await desktopRun(browser, 'high', true);
     await desktopRun(browser, 'low', false);
+    await qualityRun(browser);
     await matchSetupRun(browser);
     await pwaRun(browser);
     for (const stageId of STAGES) await stageRun(browser, 'high', stageId);

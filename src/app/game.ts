@@ -30,6 +30,7 @@ import { clamp, clamp01, lerp } from '../core/math';
 import { deriveSeed } from '../core/rng';
 import { ROSTER } from '../core/roster';
 import type { InputState } from '../core/types';
+import { APP_VERSION, BUILD_ID } from '../core/version';
 import { resolveQuality, type QualityLevel, type VisualQuality } from '../core/visual-quality';
 import {
   isFullscreen,
@@ -72,6 +73,8 @@ export interface HamsterBallDebugState extends SimDebugState {
   seed: number;
   muted: boolean;
   quality: QualityLevel;
+  version: string;
+  build: string;
   touch: boolean;
   audio: AudioDebugInfo;
   roundsTotal: number;
@@ -143,12 +146,13 @@ function readStoredDifficulty(): Difficulty {
  */
 export class Game {
   private readonly opts: GameOptions;
-  private readonly quality: VisualQuality;
-  private readonly renderer: THREE.WebGLRenderer;
+  private quality: VisualQuality;
+  private renderer: THREE.WebGLRenderer;
+  private canvas: HTMLCanvasElement;
   private readonly scene = new THREE.Scene();
-  private readonly env: EnvironmentRig;
-  private readonly effects: Effects;
-  private readonly titleScene: TitleScene;
+  private env: EnvironmentRig;
+  private effects: Effects;
+  private titleScene: TitleScene;
   private readonly cameraRig: CameraRig;
 
   private readonly sim: MatchSim;
@@ -200,7 +204,7 @@ export class Game {
   private cursorHidden = false;
 
   private resScale = 1;
-  private readonly adaptive: AdaptiveResolution;
+  private adaptive: AdaptiveResolution;
   private lastFrameWorkMs = 0;
 
   private readonly reducedMotion: boolean;
@@ -211,6 +215,7 @@ export class Game {
 
   constructor(options: GameOptions) {
     this.opts = options;
+    this.canvas = options.canvas;
     this.quality = resolveQuality(options.qualityLevel);
     // High quality stays at native drawing-buffer resolution; adaptive scaling protects low quality only.
     this.adaptive = new AdaptiveResolution(this.quality.level === 'high' ? { minScale: 1, maxScale: 1 } : {});
@@ -224,17 +229,7 @@ export class Game {
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // --- renderer ------------------------------------------------------------
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: options.canvas,
-      antialias: this.quality.antialias,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: options.qa,
-    });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.setPixelRatio(1);
+    this.renderer = this.createRenderer(this.canvas);
 
     // --- scenes --------------------------------------------------------------
     this.env = createEnvironment(this.scene, this.quality);
@@ -291,6 +286,7 @@ export class Game {
       onRoundLengthChange: (delta: number) => this.adjustRoundLength(delta),
       onStageToggle: (stage: StageId) => this.toggleStage(stage),
       onDifficultySelect: (d: Difficulty) => this.selectDifficulty(d),
+      onQualitySelect: (q: QualityLevel) => this.selectQuality(q),
       onOptions: () => {
         this.unlockAudio();
         this.audio.click();
@@ -337,6 +333,7 @@ export class Game {
     this.screens = new Screens(options.uiRoot, callbacks);
     this.screens.setMatchSettings(this.matchSettings);
     this.screens.setDifficultyLabel(this.difficulty);
+    this.screens.setQualityLabel(this.quality.level);
     this.screens.setMuted(this.audio.muted);
     this.screens.setFpsLabel(this.showFps);
     this.screens.setFullscreenAvailable(this.fullscreenSupported);
@@ -466,6 +463,21 @@ export class Game {
     this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
   };
+
+  private createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: this.quality.antialias,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: this.opts.qa,
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.setPixelRatio(1);
+    return renderer;
+  }
 
   private applySize(): void {
     const cssW = Math.max(1, window.innerWidth);
@@ -646,6 +658,68 @@ export class Game {
       for (const bot of this.bots) bot.setDifficulty(d);
     }
     this.audio.click();
+  }
+
+  private selectQuality(q: QualityLevel): void {
+    this.unlockAudio();
+    if (q !== this.quality.level) {
+      this.quality = resolveQuality(q);
+      try {
+        localStorage.setItem(STORAGE_KEYS.quality, q);
+      } catch {
+        /* storage may be unavailable */
+      }
+      // A manual choice supersedes a boot-only ?quality= override on later loads.
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('quality')) {
+          url.searchParams.delete('quality');
+          window.history.replaceState(null, '', url.toString());
+        }
+      } catch {
+        /* history may be unavailable */
+      }
+      this.screens.setQualityLabel(q);
+      this.rebuildVisuals();
+    }
+    this.audio.click();
+  }
+
+  /** Rebuild GPU/render resources for the new preset while keeping sim/UI state. */
+  private rebuildVisuals(): void {
+    this.stageVisual?.dispose();
+    this.stageVisual = null;
+    for (const m of this.models) m.dispose();
+    this.models.length = 0;
+    this.effects.dispose();
+    this.env.dispose();
+    this.titleScene.dispose();
+
+    const oldCanvas = this.canvas;
+    const oldRenderer = this.renderer;
+    oldRenderer.dispose();
+    oldRenderer.forceContextLoss();
+    const fresh = oldCanvas.cloneNode(false) as HTMLCanvasElement;
+    oldCanvas.replaceWith(fresh);
+    this.canvas = fresh;
+    this.renderer = this.createRenderer(fresh);
+
+    this.env = createEnvironment(this.scene, this.quality);
+    this.effects = new Effects(this.scene, this.quality);
+    this.effects.reducedMotion = this.reducedMotion;
+    this.titleScene = new TitleScene(this.quality);
+    for (const profile of ROSTER) {
+      const model = new HamsterBallModel(profile, this.quality);
+      model.root.visible = false;
+      this.scene.add(model.root);
+      this.models.push(model);
+    }
+    this.adaptive = new AdaptiveResolution(this.quality.level === 'high' ? { minScale: 1, maxScale: 1 } : {});
+    this.resScale = 1;
+    this.lastFrameWorkMs = 0;
+    this.adaptive.reset();
+    if (this.screen !== 'title') this.attachStageVisual();
+    this.applySize();
   }
 
   private openOptions(): void {
@@ -1482,6 +1556,8 @@ export class Game {
         seed: this.opts.seed,
         muted: this.audio.muted,
         quality: this.quality.level,
+        version: APP_VERSION,
+        build: BUILD_ID,
         touch: this.opts.touchMode,
         audio: this.audio.getDebugInfo(),
         roundsTotal: this.sim.stageOrder.length,

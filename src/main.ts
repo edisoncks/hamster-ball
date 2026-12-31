@@ -1,5 +1,5 @@
 import { Game } from './app/game';
-import { parseQuality, resolveTouchMode } from './core/visual-quality';
+import { loadStoredQuality, parseQuality, resolveTouchMode } from './core/visual-quality';
 import { resolveStageId } from './core/config';
 import { hashSeed } from './core/rng';
 
@@ -21,7 +21,7 @@ function boot(): void {
   const qa = params.get('qa') === '1';
   const dev = import.meta.env.DEV;
   const touchMode = resolveTouchMode(search);
-  const qualityLevel = parseQuality(search, touchMode);
+  const qualityLevel = parseQuality(search, touchMode, loadStoredQuality());
   const seed = parseSeed(search);
   const rawStage = params.get('stage');
   // `?stage=<id>` boots straight into that stage; unknown ids fall back.
