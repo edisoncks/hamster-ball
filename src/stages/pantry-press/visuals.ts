@@ -6,6 +6,7 @@ import { woodPlankTexture } from '../../rendering/canvas-textures';
 import { disposeObject3D } from '../../rendering/dispose';
 import { basicMat, flatMat } from '../../rendering/materials';
 import { PALETTE, shadeHex } from '../../rendering/palette';
+import { mergeStaticByQuadrant } from '../../rendering/static-batch';
 import { makeBasil, makeCup, makeEgg, makeJar, makePlates, makeSpoon } from '../../rendering/props';
 import type { StageVisual } from '../stage';
 import { PP, ZONE_CENTERS } from './config';
@@ -129,11 +130,13 @@ export function createPantryPressVisual(
 
   // --- oversized kitchen props beyond the rim --------------------------------
   const dens = quality.propDensity;
+  const staticSources: THREE.Object3D[] = [];
   const place = (obj: THREE.Object3D, angle: number, radius: number, rotY = 0, y = -2.4, s = 1): void => {
     obj.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     obj.rotation.y = rotY;
     if (s !== 1) obj.scale.multiplyScalar(s);
     root.add(obj);
+    staticSources.push(obj);
   };
   root.updateMatrixWorld(true);
 
@@ -159,6 +162,7 @@ export function createPantryPressVisual(
     const jarC = makeJar(PALETTE.leaf, PALETTE.wood, 1.6);
     place(jarC, 5.9, 20.8, 2.2);
   }
+  mergeStaticByQuadrant(root, staticSources, 4, 'pantry-static');
 
   // --- animation ----------------------------------------------------------------
   const update = (_dt: number, t: number): void => {

@@ -6,6 +6,7 @@ import { tileTexture } from '../../rendering/canvas-textures';
 import { disposeObject3D } from '../../rendering/dispose';
 import { basicMat, flatMat } from '../../rendering/materials';
 import { PALETTE, shadeHex } from '../../rendering/palette';
+import { mergeStaticByQuadrant } from '../../rendering/static-batch';
 import { makeBowl, makeCup, makeEgg, makeJar, makePlates, makeWhisk } from '../../rendering/props';
 import type { StageVisual } from '../stage';
 import { CP, SIDE_DEFS, sidesForCycle, type RamSide } from './config';
@@ -118,6 +119,7 @@ export function createCounterPushVisual(
   const stripeMat = flatMat(PALETTE.paper);
   const housingMat = flatMat(shadeHex(PALETTE.stone, -0.32));
 
+  const staticSources: THREE.Object3D[] = [];
   const rams: RamVis[] = [];
   for (const side of ['N', 'E', 'S', 'W'] as const) {
     const def = SIDE_DEFS[side];
@@ -129,6 +131,7 @@ export function createCounterPushVisual(
     housing.castShadow = true;
     housing.receiveShadow = true;
     root.add(housing);
+    staticSources.push(housing);
 
     const group = new THREE.Group();
     const body = new THREE.Mesh(bodyGeo, ramBodyMat);
@@ -165,6 +168,7 @@ export function createCounterPushVisual(
     obj.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     obj.rotation.y = rotY;
     root.add(obj);
+    staticSources.push(obj);
   };
   place(makePlates(5, PALETTE.paper, 2.2), 0.55, 20.6, 0.3);
   place(makeBowl(PALETTE.terracotta, 2.3), 2.2, 20.8, 0.9);
@@ -179,6 +183,7 @@ export function createCounterPushVisual(
   if (dens >= 0.5) {
     place(makeJar(PALETTE.sunflower, PALETTE.ink, 1.6), 2.85, 21.6, 0.3);
   }
+  mergeStaticByQuadrant(root, staticSources, 4, 'counter-static');
 
   // --- animation --------------------------------------------------------------------
   const update = (_dt: number, t: number): void => {

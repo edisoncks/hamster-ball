@@ -79,3 +79,5 @@ Milestone checklist. All milestones are complete.
 - [x] In-app INSTALL APP entry (deferred beforeinstallprompt + Android/iOS steps sheet) and menu/install QA checks
 - [x] Match Setup sheet opened by START MATCH: rounds 1–10, round time 30–180 s, arena pool toggles; persisted settings, custom stage order and per-match round ticks
 - [x] Match settings unit tests and QA coverage (custom 1-round 30 s Sunflower Spin match, persistence, gamepad setup navigation)
+- [x] Static prop batching (stage + title props merged into vertex-coloured spatial batches) with deterministic before/after pixel verification
+- [x] Adaptive-resolution guardrails: active-play-only scaling, CPU-stall/hysteresis handling, native-locked high quality

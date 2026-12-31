@@ -200,7 +200,8 @@ export class Game {
   private cursorHidden = false;
 
   private resScale = 1;
-  private readonly adaptive = new AdaptiveResolution();
+  private readonly adaptive: AdaptiveResolution;
+  private lastFrameWorkMs = 0;
 
   private readonly reducedMotion: boolean;
   private readonly fullscreenSupported: boolean;
@@ -211,6 +212,8 @@ export class Game {
   constructor(options: GameOptions) {
     this.opts = options;
     this.quality = resolveQuality(options.qualityLevel);
+    // High quality stays at native drawing-buffer resolution; adaptive scaling protects low quality only.
+    this.adaptive = new AdaptiveResolution(this.quality.level === 'high' ? { minScale: 1, maxScale: 1 } : {});
     this.difficulty = readStoredDifficulty();
     this.showFps = readStoredFlag(STORAGE_KEYS.fps);
     this.fullscreenSupported = isFullscreenSupported();
@@ -460,6 +463,7 @@ export class Game {
 
   private onResize = (): void => {
     this.applySize();
+    this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
   };
 
@@ -476,9 +480,15 @@ export class Game {
     this.cameraRig.resize(cssW / cssH);
   }
 
-  private updateAdaptiveResolution(dt: number): void {
+  private updateAdaptiveResolution(dt: number, workMs: number): void {
     this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-4), 0.05);
-    if (this.adaptive.update(dt)) {
+    const active =
+      (this.screen === 'countdown' || this.screen === 'playing') &&
+      !this.paused &&
+      !this.helpOpen &&
+      document.visibilityState === 'visible' &&
+      document.hasFocus();
+    if (this.adaptive.update(dt, { active, workMs })) {
       this.resScale = this.adaptive.scale;
       this.applySize();
     }
@@ -549,6 +559,7 @@ export class Game {
     else await toggleFullscreen();
     this.screens.setFullscreenLabel(isFullscreen());
     this.applySize();
+    this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
   }
 
@@ -557,6 +568,7 @@ export class Game {
     this.screens.setFullscreenLabel(on);
     if (on) this.screens.setFullscreenPrompt(false);
     this.applySize();
+    this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
   }
 
@@ -925,8 +937,9 @@ export class Game {
   }
 
   private onVisibility = (): void => {
-    if (document.hidden && this.screen === 'playing' && !this.paused && !this.helpOpen) {
-      this.togglePause();
+    if (document.hidden) {
+      this.adaptive.reset();
+      if (this.screen === 'playing' && !this.paused && !this.helpOpen) this.togglePause();
     }
   };
 
@@ -1315,11 +1328,13 @@ export class Game {
   private frame = (now: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.frame);
+    const frameStart = performance.now();
+    const previousWorkMs = this.lastFrameWorkMs;
     let dt = (now - this.lastFrame) / 1000;
     this.lastFrame = now;
     if (!Number.isFinite(dt) || dt <= 0) dt = FIXED_DT;
     dt = Math.min(dt, 0.1);
-    this.updateAdaptiveResolution(dt);
+    this.updateAdaptiveResolution(dt, previousWorkMs);
     if (this.showFps) {
       this.fpsTextTimer -= dt;
       if (this.fpsTextTimer <= 0) {
@@ -1336,6 +1351,7 @@ export class Game {
       this.cameraRig.updateTitle(dt);
       if (this.telemetryVisible) this.updateTelemetry(dt);
       this.renderer.render(this.titleScene.scene, this.cameraRig.camera);
+      this.lastFrameWorkMs = performance.now() - frameStart;
       return;
     }
 
@@ -1371,6 +1387,7 @@ export class Game {
     this.renderGame(dt);
     if (this.telemetryVisible) this.updateTelemetry(dt);
     this.renderer.render(this.scene, this.cameraRig.camera);
+    this.lastFrameWorkMs = performance.now() - frameStart;
   };
 
   private renderGame(dt: number): void {

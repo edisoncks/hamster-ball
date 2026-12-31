@@ -13,7 +13,7 @@ npm install        # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (93 tests)
+npm test           # Vitest unit tests (102 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -68,11 +68,15 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 - On Counter Push, rams only shove — they never score by themselves. The point goes to whoever touched the victim last.
 - On Sunflower Spin, the arms are solid: you cannot pass through them, but you can go around the tips or let an arm carry you to the rim.
 
+## Rendering and performance
+
+Static stage and title props are merged into a few spatial vertex-coloured batches, keeping the same geometry, shadows and colours with far fewer draw calls. High quality always renders the 3D view at native drawing-buffer resolution; low quality can step down only after sustained slow frames during visible, focused, active play (never on menus, pauses or CPU stalls).
+
 ## Commands and checks
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 93 unit tests (Vitest, no browser needed)
+npm test            # 102 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```

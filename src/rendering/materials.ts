@@ -13,6 +13,16 @@ export interface FlatMatOptions {
 /** Simple opaque flat-shaded materials are shared by colour. */
 const lambertCache = new Map<string, THREE.MeshLambertMaterial>();
 const sharedMaterials = new WeakSet<THREE.Material>();
+let vertexLambert: THREE.MeshLambertMaterial | null = null;
+
+/** Shared vertex-coloured flat Lambert material for merged static geometry. */
+export function vertexFlatMat(): THREE.MeshLambertMaterial {
+  if (!vertexLambert) {
+    vertexLambert = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, vertexColors: true });
+    sharedMaterials.add(vertexLambert);
+  }
+  return vertexLambert;
+}
 
 export function flatMat(color: string, opts: FlatMatOptions = {}): THREE.MeshLambertMaterial {
   const simple =

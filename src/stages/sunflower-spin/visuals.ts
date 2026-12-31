@@ -5,6 +5,7 @@ import { sunflowerTexture } from '../../rendering/canvas-textures';
 import { disposeObject3D } from '../../rendering/dispose';
 import { basicMat, flatMat } from '../../rendering/materials';
 import { PALETTE, shadeHex } from '../../rendering/palette';
+import { mergeStaticByQuadrant } from '../../rendering/static-batch';
 import { makeBush, makeSunflower, makeWateringCan } from '../../rendering/props';
 import type { StageVisual } from '../stage';
 import { SPAWN_POINTS, SS } from './config';
@@ -109,10 +110,12 @@ export function createSunflowerSpinVisual(scene: THREE.Scene, quality: VisualQua
   // --- garden backdrop ---------------------------------------------------------------
   const dens = quality.propDensity;
   const baseY = -2.0;
+  const staticSources: THREE.Object3D[] = [];
   const place = (obj: THREE.Object3D, angle: number, radius: number, rotY = 0, y = baseY): void => {
     obj.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     obj.rotation.y = rotY;
     root.add(obj);
+    staticSources.push(obj);
   };
 
   const flowerCount = Math.max(4, Math.round(7 * dens));
@@ -145,6 +148,7 @@ export function createSunflowerSpinVisual(scene: THREE.Scene, quality: VisualQua
       p.rotation.y = -a;
       p.castShadow = true;
       root.add(p);
+      staticSources.push(p);
     }
     const railGeo = new THREE.TorusGeometry(fenceR, 0.09, 5, 48);
     for (const h of [0.75, 1.65]) {
@@ -152,8 +156,10 @@ export function createSunflowerSpinVisual(scene: THREE.Scene, quality: VisualQua
       rail.rotation.x = Math.PI / 2;
       rail.position.y = baseY + h;
       root.add(rail);
+      staticSources.push(rail);
     }
   }
+  mergeStaticByQuadrant(root, staticSources, 4, 'sunflower-static');
 
   // --- animation ------------------------------------------------------------------------
   const update = (_dt: number, t: number): void => {

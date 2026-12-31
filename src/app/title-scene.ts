@@ -8,6 +8,7 @@ import { disposeObject3D } from '../rendering/dispose';
 import { createEnvironment, type EnvironmentRig } from '../rendering/environment';
 import { flatMat } from '../rendering/materials';
 import { PALETTE, shadeHex } from '../rendering/palette';
+import { mergeStaticByQuadrant } from '../rendering/static-batch';
 import { makeBasil, makeCup, makeJar, makeSunflower } from '../rendering/props';
 
 /** Title backdrop: four hamster balls idling on a slowly swaying turntable. */
@@ -59,10 +60,12 @@ export class TitleScene {
     }
 
     // kitchen/garden props around the turntable
+    const staticProps: THREE.Object3D[] = [];
     const place = (obj: THREE.Object3D, angle: number, radius: number, rotY = 0): void => {
       obj.position.set(Math.cos(angle) * radius, -1.6, Math.sin(angle) * radius);
       obj.rotation.y = rotY;
       this.root.add(obj);
+      staticProps.push(obj);
     };
     place(makeJar(PALETTE.terracotta, PALETTE.ink, 1.5), 0.55, 11.4, 0.4);
     place(makeJar(PALETTE.leaf, PALETTE.wood, 1.3), 2.5, 11.9, 1.2);
@@ -70,6 +73,7 @@ export class TitleScene {
     place(makeCup(PALETTE.terracotta, 1.45), 5.3, 11.6, 2.2);
     place(makeSunflower(4.0), 1.5, 12.0, -Math.PI / 2 - 1.5);
     place(makeSunflower(3.4), 4.6, 12.2, -Math.PI / 2 - 4.6);
+    mergeStaticByQuadrant(this.root, staticProps, 4, 'title-static');
   }
 
   update(dt: number, reducedMotion: boolean): void {
