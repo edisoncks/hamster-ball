@@ -933,6 +933,8 @@ async function mobileRun(browser) {
   const noFs = await newPage(browser, 'no-fullscreen', { width: 1280, height: 720 });
   await noFs.page.addInitScript(() => {
     Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+    Element.prototype.requestFullscreen = undefined;
+    Element.prototype.webkitRequestFullscreen = undefined;
   });
   await noFs.page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(noFs.page);
@@ -1007,6 +1009,55 @@ async function mobileRun(browser) {
     'standalone display launch still asks and enters fullscreen from the prompt',
   );
   await standalone.context.close();
+
+  // Home-screen shortcut worst case: display-mode fullscreen + fullscreenEnabled false must still ask.
+  const shortcut = await newPage(browser, 'shortcut-prompt', { width: 844, height: 390 });
+  await shortcut.page.addInitScript(() => {
+    const orig = window.matchMedia.bind(window);
+    window.matchMedia = (query) => {
+      if (query === '(display-mode: fullscreen)' || query === '(display-mode: standalone)') {
+        return {
+          matches: true,
+          media: query,
+          onchange: null,
+          addEventListener() {},
+          removeEventListener() {},
+          addListener() {},
+          removeListener() {},
+          dispatchEvent() {
+            return false;
+          },
+        };
+      }
+      return orig(query);
+    };
+    Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+    let fsEl = null;
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fsEl, configurable: true });
+    Element.prototype.requestFullscreen = function () {
+      fsEl = this;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+    Document.prototype.exitFullscreen = function () {
+      fsEl = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+  });
+  await shortcut.page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low${QA_SCALE_PARAM}`, { waitUntil: 'load' });
+  await waitGame(shortcut.page);
+  await shortcut.page.waitForTimeout(450);
+  const shortcutPromptShown = await shortcut.page.locator('.fullscreen-prompt').isVisible();
+  if (shortcutPromptShown) {
+    await shortcut.page.getByRole('button', { name: 'GO FULLSCREEN' }).click();
+    await shortcut.page.waitForTimeout(220);
+  }
+  check(
+    shortcutPromptShown && (await shortcut.page.evaluate(() => !!document.fullscreenElement)),
+    'shortcut launch in display-mode fullscreen with fullscreenEnabled false still asks',
+  );
+  await shortcut.context.close();
 }
 
 // ---------------------------------------------------------------- gamepad flow (stubbed Gamepad API)

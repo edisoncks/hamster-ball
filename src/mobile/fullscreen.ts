@@ -14,8 +14,7 @@ interface WebkitDocument extends Document {
 export function isFullscreenSupported(): boolean {
   if (typeof document === 'undefined') return false;
   const el = document.documentElement as WebkitElement;
-  const hasApi = typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
-  return hasApi && document.fullscreenEnabled !== false;
+  return typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
 }
 
 export function isFullscreen(): boolean {
