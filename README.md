@@ -103,6 +103,10 @@ A workflow is included at `.github/workflows/pages.yml`. To publish:
 
 The game needs no server, no environment variables and makes no external requests. `?qa=1` debug hooks are inert unless that query parameter is present.
 
+## License
+
+[MIT](LICENSE) © 2026 Edison Chong. Third-party dependencies keep their own licenses (Three.js is MIT).
+
 ## Credits
 
 Built with Vite, TypeScript (strict) and Three.js. All art, audio and code are original and procedural. See `AGENTS.md` for the implementation reference and `PLAN.md` for the milestone checklist.
