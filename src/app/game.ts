@@ -235,8 +235,7 @@ export class Game {
   private locale: Locale;
   private readonly reducedMotion: boolean;
   private readonly fullscreenSupported: boolean;
-  private autoFullscreenArmed = false;
-  private fullscreenDeclined = false;
+  private fullscreenPromptShown = false;
   private readonly stopFullscreenWatch: () => void;
   private rafId = 0;
   private disposed = false;
@@ -558,7 +557,6 @@ export class Game {
     window.removeEventListener('wheel', this.notePointerActivity);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.setCursorHidden(false);
-    this.disarmAutoFullscreen();
     this.stopFullscreenWatch();
     this.install.dispose();
     this.keyboard.dispose();
@@ -677,50 +675,18 @@ export class Game {
 
   // --- fullscreen -------------------------------------------------------------------------------
 
+  /** Ask once per page launch on touch devices outside standalone/fullscreen; NOT NOW is not saved. */
   private shouldAskFullscreen(): boolean {
-    if (!this.fullscreenSupported || !this.opts.touchMode || isFullscreen()) return false;
-    try {
-      return localStorage.getItem(STORAGE_KEYS.fullscreenAsk) !== '0';
-    } catch {
-      return true;
+    if (!this.fullscreenSupported || !this.opts.touchMode || isFullscreen() || isStandaloneDisplay()) {
+      return false;
     }
+    return !this.fullscreenPromptShown;
   }
 
   private dismissFullscreenPrompt(): void {
-    this.fullscreenDeclined = true;
-    this.disarmAutoFullscreen();
-    try {
-      localStorage.setItem(STORAGE_KEYS.fullscreenAsk, '0');
-    } catch {
-      /* storage may be unavailable */
-    }
     this.screens.setFullscreenPrompt(false);
     this.audio.click();
   }
-
-  /**
-   * Arm a one-shot first tap that enters fullscreen. Mobile browsers only grant the
-   * Fullscreen API from a user gesture, so a home-screen shortcut opened in a browser
-   * shell cannot go fullscreen until the player first touches the title screen.
-   */
-  private armAutoFullscreen(): void {
-    if (this.autoFullscreenArmed || this.fullscreenDeclined) return;
-    if (!this.opts.touchMode || !this.fullscreenSupported || isStandaloneDisplay() || isFullscreen()) return;
-    this.autoFullscreenArmed = true;
-    window.addEventListener('click', this.autoFullscreenGesture, { capture: true });
-  }
-
-  private disarmAutoFullscreen(): void {
-    if (!this.autoFullscreenArmed) return;
-    this.autoFullscreenArmed = false;
-    window.removeEventListener('click', this.autoFullscreenGesture, { capture: true });
-  }
-
-  private readonly autoFullscreenGesture = (): void => {
-    const shouldRequest = this.fullscreenSupported && !isFullscreen();
-    this.disarmAutoFullscreen();
-    if (shouldRequest) void requestFullscreen();
-  };
 
   private async handleFullscreenButton(): Promise<void> {
     this.audio.click();
@@ -737,10 +703,7 @@ export class Game {
   private handleFullscreenChange(): void {
     const on = isFullscreen();
     this.screens.setFullscreenLabel(on);
-    if (on) {
-      this.disarmAutoFullscreen();
-      this.screens.setFullscreenPrompt(false);
-    }
+    if (on) this.screens.setFullscreenPrompt(false);
     this.applySize();
     this.adaptive.reset();
     this.rotateGate.update(this.opts.touchMode);
@@ -1245,9 +1208,8 @@ export class Game {
     this.screens.setHelp(false);
     this.screens.showTitle();
     const askFullscreen = this.shouldAskFullscreen();
+    if (askFullscreen) this.fullscreenPromptShown = true;
     this.screens.setFullscreenPrompt(askFullscreen);
-    if (askFullscreen) this.disarmAutoFullscreen();
-    else this.armAutoFullscreen();
     this.hud.hide();
     this.mobile?.hide();
     this.audio.setDuck(false);

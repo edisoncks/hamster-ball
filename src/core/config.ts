@@ -90,7 +90,6 @@ export const STORAGE_KEYS = {
   difficulty: 'hamster-ball-difficulty',
   mute: 'hamster-ball-mute',
   fps: 'hamster-ball-fps',
-  fullscreenAsk: 'hamster-ball-fullscreen-ask',
   matchSettings: 'hamster-ball-match',
   quality: 'hamster-ball-quality',
   language: 'hamster-ball-lang',

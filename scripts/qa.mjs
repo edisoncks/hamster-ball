@@ -756,22 +756,26 @@ async function mobileRun(browser) {
   await page.waitForTimeout(200);
   check(
     !(await page.locator('.fullscreen-prompt').isVisible()) &&
-      !(await page.evaluate(() => !!document.fullscreenElement)),
-    'NOT NOW dismisses the fullscreen prompt without entering fullscreen',
+      !(await page.evaluate(() => !!document.fullscreenElement)) &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-fullscreen-ask'))) === null,
+    'NOT NOW dismisses the prompt for this session without entering fullscreen or saving a preference',
   );
-  check((await page.evaluate(() => localStorage.getItem('hamster-ball-fullscreen-ask'))) === '0', 'fullscreen dismissal is remembered');
   await page.reload({ waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(450);
-  check(!(await page.locator('.fullscreen-prompt').isVisible()), 'fullscreen prompt stays dismissed after reload');
-  // With the prompt dismissed, the first tap on the page enters fullscreen automatically.
-  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  check(
+    await page.locator('.fullscreen-prompt').isVisible(),
+    'fullscreen prompt appears again on every launch (no saved preference)',
+  );
+  await page.getByRole('button', { name: 'GO FULLSCREEN' }).click();
   await page.waitForTimeout(220);
   check(
-    (await page.evaluate(() => !!document.fullscreenElement)) &&
-      (await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()),
-    'first tap enters fullscreen automatically when the prompt is dismissed',
+    !(await page.locator('.fullscreen-prompt').isVisible()) &&
+      (await page.evaluate(() => !!document.fullscreenElement)),
+    'GO FULLSCREEN on the prompt enters fullscreen and closes the prompt',
   );
+  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
   const mobileOptFit = await page.evaluate(() => {
     const el = document.querySelector('.options-panel');
     return { h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, vh: innerHeight };
