@@ -70,8 +70,8 @@ function stopServer() {
 }
 
 // ---------------------------------------------------------------- page helpers
-async function newPage(browser, label, viewport = { width: 1280, height: 720 }) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+async function newPage(browser, label, viewport = { width: 1280, height: 720 }, extra = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...extra });
   const page = await context.newPage();
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`[${label}] console.error: ${msg.text()}`);
@@ -206,12 +206,24 @@ async function desktopRun(browser, quality, full) {
   check(v.variance > 25 && v.mean > 20, `title canvas is not blank (mean ${v.mean.toFixed(0)}, var ${v.variance.toFixed(0)})`);
   await shot(page, `title-${quality}.png`);
 
-  // difficulty cycle + persistence (the first click also unlocks audio)
-  const diffBtn = page.getByRole('button', { name: /DIFFICULTY:/ });
-  const beforeDiff = await diffBtn.textContent();
-  await diffBtn.click();
-  const afterDiff = await diffBtn.textContent();
-  check(beforeDiff !== afterDiff, `difficulty cycles (${beforeDiff} -> ${afterDiff})`);
+  // title menu keeps only the three main actions
+  const titleButtons = (await page.locator('.title-screen .menu-buttons .btn').allTextContents()).map((t) => t.trim());
+  check(titleButtons.join(',') === 'START MATCH,HELP,OPTIONS', `title menu has 3 buttons (${titleButtons.join(', ')})`);
+
+  // options panel: difficulty segments, sound, FPS, fullscreen, install entry
+  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  check(await page.locator('.options-overlay').isVisible(), 'OPTIONS opens the options panel');
+  const segCount = await page.locator('.options-overlay .seg-btn').count();
+  const activeDiff = (await page.locator('.options-overlay .seg-btn.on').textContent()) ?? '';
+  check(segCount === 3 && activeDiff === 'NORMAL', `options panel shows 3 difficulty segments with NORMAL active (${activeDiff})`);
+  const installBtn = page.locator('.options-overlay .btn.install');
+  check(await installBtn.isHidden(), 'INSTALL APP stays hidden when the browser offers no install prompt');
+
+  // difficulty selection + persistence (the first click also unlocks audio)
+  const diffBefore = await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'));
+  const hardBtn = page.locator('.options-overlay .seg-btn', { hasText: 'HARD' });
+  await hardBtn.click();
   await page.waitForTimeout(350);
   const audioTitle = (await getState(page)).audio;
   check(audioTitle.state === 'running' && audioTitle.song === 'title', `first click unlocks audio and starts the title theme (${audioTitle.state}, ${audioTitle.song})`);
@@ -220,23 +232,38 @@ async function desktopRun(browser, quality, full) {
   const audioTitle2 = (await getState(page)).audio;
   check(audioTitle2.notesScheduled > notesBefore, 'title theme keeps scheduling notes');
   const storedDiff = await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'));
-  check(storedDiff === afterDiff.split(': ')[1], `difficulty persisted in localStorage (${storedDiff})`);
-  for (let i = 0; i < 3 && !(await diffBtn.textContent()).includes('NORMAL'); i++) await diffBtn.click();
-  check((await diffBtn.textContent()).includes('NORMAL'), 'difficulty cycles back to NORMAL');
+  check(
+    storedDiff === 'HARD' && (await hardBtn.getAttribute('aria-pressed')) === 'true',
+    `difficulty selected and persisted (${diffBefore} -> ${storedDiff})`,
+  );
+  const normalBtn = page.locator('.options-overlay .seg-btn', { hasText: 'NORMAL' });
+  await normalBtn.click();
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'))) === 'NORMAL' &&
+      (await normalBtn.getAttribute('aria-pressed')) === 'true' &&
+      (await hardBtn.getAttribute('aria-pressed')) === 'false',
+    'difficulty segment switches back to NORMAL',
+  );
 
   // mute toggle + persistence
   const muteBefore = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
-  await page.getByRole('button', { name: /MUTE:/ }).click();
+  const soundBtn = page.getByRole('button', { name: /^SOUND:/ });
+  check((await soundBtn.textContent()) === 'SOUND: ON', 'sound toggle starts at SOUND: ON');
+  await soundBtn.click();
   const muteAfter = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
-  check(muteBefore !== muteAfter, `mute toggles and persists (${muteBefore} -> ${muteAfter})`);
-  await page.getByRole('button', { name: /MUTE:/ }).click();
+  check(
+    muteBefore !== muteAfter && (await soundBtn.textContent()) === 'SOUND: OFF',
+    `mute toggles and persists (${muteBefore} -> ${muteAfter})`,
+  );
+  await soundBtn.click();
+  check((await soundBtn.textContent()) === 'SOUND: ON', 'sound toggle turns back on');
 
   // FPS counter toggle + persistence
-  const fpsBtn = page.getByRole('button', { name: /FPS:/ });
+  const fpsBtn = page.getByRole('button', { name: /^SHOW FPS:/ });
   check(!(await page.locator('.fps-counter').isVisible()), 'FPS counter hidden by default');
   await fpsBtn.click();
   await page.waitForTimeout(350);
-  check((await fpsBtn.textContent()) === 'FPS: ON', 'FPS button toggles on');
+  check((await fpsBtn.textContent()) === 'SHOW FPS: ON', 'FPS button toggles on');
   const fpsText = ((await page.textContent('.fps-counter')) ?? '').trim();
   check(
     (await page.locator('.fps-counter').isVisible()) && /^\d+ FPS$/.test(fpsText),
@@ -252,6 +279,15 @@ async function desktopRun(browser, quality, full) {
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(220);
   check(!(await page.locator('.fps-counter').isVisible()), 'F key hides the FPS counter');
+
+  // close the options panel
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(180);
+  check(
+    !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.evaluate(() => window.__hamsterBall.getDebugState().screen)) === 'title',
+    'DONE closes the options panel back to the title screen',
+  );
 
   // start match -> stage intro -> countdown -> playing
   await page.getByRole('button', { name: 'START MATCH' }).click();
@@ -311,7 +347,20 @@ async function desktopRun(browser, quality, full) {
   await page.waitForTimeout(180);
   check((await getState(page)).paused, 'P pauses the simulation');
   check(await page.locator('.pause-overlay').isVisible(), 'pause overlay visible');
+  const pauseLabels = (await page.locator('.pause-buttons .btn').allTextContents()).map((t) => t.trim());
+  check(pauseLabels.join(',') === 'RESUME,OPTIONS,QUIT TO TITLE', `pause menu has 3 buttons (${pauseLabels.join(', ')})`);
   await shot(page, `pause-${quality}.png`);
+  await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  check(await page.locator('.options-overlay').isVisible(), 'pause OPTIONS opens the shared options panel');
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(150);
+  check(
+    !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.pause-overlay').isVisible()) &&
+      (await getState(page)).paused,
+    'DONE closes options back to the paused game',
+  );
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(150);
   check(!(await getState(page)).paused, 'P resumes the simulation');
@@ -552,22 +601,27 @@ async function mobileRun(browser) {
   await waitGame(page);
   await page.waitForTimeout(450);
   check(!(await page.locator('.fullscreen-prompt').isVisible()), 'fullscreen prompt stays dismissed after reload');
-  const fsBtn = page.getByRole('button', { name: 'FULLSCREEN' });
-  check(await fsBtn.isVisible(), 'title has a FULLSCREEN button');
-  await fsBtn.click();
+  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  const optFsBtn = page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' });
+  check(await optFsBtn.isVisible(), 'title has a FULLSCREEN button in the options panel');
+  await optFsBtn.click();
   await page.waitForTimeout(220);
   check(
-    (await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()) &&
+    (await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).isVisible()) &&
       (await page.evaluate(() => !!document.fullscreenElement)),
     'FULLSCREEN button enters fullscreen and relabels to EXIT FULLSCREEN',
   );
-  await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
   await page.waitForTimeout(220);
   check(
-    (await page.getByRole('button', { name: 'FULLSCREEN' }).isVisible()) &&
+    (await page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).isVisible()) &&
       (await page.evaluate(() => !document.fullscreenElement)),
     'EXIT FULLSCREEN returns to windowed mode',
   );
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(180);
+  check(!(await page.locator('.options-overlay').isVisible()), 'DONE closes options on touch layout');
   await shot(page, 'mobile-title.png');
   await page.getByRole('button', { name: 'START MATCH' }).click();
   await waitScreen(page, 'stageIntro');
@@ -626,9 +680,13 @@ async function mobileRun(browser) {
     }));
   await page.mouse.click(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2);
   await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'FULLSCREEN' }).click();
+  await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  await page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' }).click();
   await page.waitForTimeout(220);
   check(await page.evaluate(() => !!document.fullscreenElement), 'pause menu FULLSCREEN button enters fullscreen');
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(160);
   await page.getByRole('button', { name: 'RESUME' }).click();
   const hid = await page
     .waitForFunction(() => document.documentElement.classList.contains('cursor-idle'), null, { timeout: 4500 })
@@ -644,8 +702,12 @@ async function mobileRun(browser) {
   await page.waitForTimeout(1900);
   const pausedCursor = await cursorState();
   check((await getState(page)).paused && !pausedCursor.hiddenClass, 'pause keeps the cursor visible past the idle delay');
-  await page.getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
+  await page.locator('.options-overlay').getByRole('button', { name: 'EXIT FULLSCREEN' }).click();
+  await page.waitForTimeout(180);
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(140);
   await page.getByRole('button', { name: 'RESUME' }).click();
   await page.waitForTimeout(1900);
   const windowedCursor = await cursorState();
@@ -729,34 +791,64 @@ async function gamepadRun(browser) {
 
   // --- title menu navigation ---
   await press(D_RIGHT);
-  check((await focusText()) === 'DIFFICULTY: NORMAL', `d-pad right highlights DIFFICULTY (${await focusText()})`);
-  await press(A);
-  check((await focusText()) === 'DIFFICULTY: HARD', 'A confirms the highlighted DIFFICULTY button');
-  await press(A);
-  await press(A);
-  check((await focusText()) === 'DIFFICULTY: NORMAL', 'difficulty cycles back to NORMAL');
-  await press(D_RIGHT); // HELP
+  check((await focusText()) === 'HELP', `d-pad right highlights HELP (${await focusText()})`);
   await press(A);
   await page.waitForTimeout(220);
   check(await page.locator('.help-overlay').isVisible(), 'A opens the highlighted HELP overlay');
   await press(B);
   await page.waitForTimeout(220);
   check(!(await page.locator('.help-overlay').isVisible()), 'B closes the help overlay');
-  await press(D_RIGHT); // DIFFICULTY
   await press(D_RIGHT); // HELP
-  await press(D_RIGHT); // MUTE
-  check((await focusText()) === 'MUTE: OFF', `d-pad right reaches MUTE (${await focusText()})`);
+  await press(D_RIGHT); // OPTIONS
+  check((await focusText()) === 'OPTIONS', `d-pad right reaches OPTIONS (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(200);
+  check(await page.locator('.options-overlay').isVisible(), 'A opens the OPTIONS panel');
+  await press(B);
+  await page.waitForTimeout(200);
+  check(!(await page.locator('.options-overlay').isVisible()), 'B closes the OPTIONS panel');
+  await press(D_RIGHT); // HELP
+  await press(D_RIGHT); // OPTIONS
+  await press(A);
+  await page.waitForTimeout(200);
+  check(await page.locator('.options-overlay').isVisible(), 'OPTIONS reopens from the title');
+  // visible buttons: EASY, NORMAL, HARD, SOUND, SHOW FPS, FULLSCREEN, DONE
+  await press(D_RIGHT); // NORMAL
+  check((await focusText()) === 'NORMAL', `d-pad highlights NORMAL difficulty (${await focusText()})`);
+  await press(D_RIGHT); // HARD
+  check((await focusText()) === 'HARD', 'd-pad reaches HARD difficulty');
   await press(A);
   check(
-    (await focusText()) === 'MUTE: ON' && (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '1',
-    'A toggles mute on',
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'))) === 'HARD' &&
+      (await page.getByRole('button', { name: 'HARD', exact: true }).getAttribute('aria-pressed')) === 'true',
+    'A selects HARD difficulty',
+  );
+  await press(D_LEFT); // NORMAL
+  await press(A);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-difficulty'))) === 'NORMAL' &&
+      (await focusText()) === 'NORMAL',
+    'A switches difficulty back to NORMAL',
+  );
+  await press(D_RIGHT); // HARD
+  await press(D_RIGHT); // SOUND
+  check((await focusText()) === 'SOUND: ON', `d-pad reaches the sound toggle (${await focusText()})`);
+  await press(A);
+  check(
+    (await focusText()) === 'SOUND: OFF' && (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '1',
+    'A toggles sound off',
   );
   await press(A);
-  check((await focusText()) === 'MUTE: OFF', 'A toggles mute off');
-  await press(D_LEFT); // HELP
-  await press(D_LEFT); // DIFFICULTY
-  await press(D_LEFT); // START MATCH
-  check((await focusText()) === 'START MATCH', `d-pad left returns to START MATCH (${await focusText()})`);
+  check((await focusText()) === 'SOUND: ON', 'A toggles sound back on');
+  await press(D_RIGHT); // SHOW FPS
+  check((await focusText()) === 'SHOW FPS: OFF', `d-pad reaches the FPS toggle (${await focusText()})`);
+  await press(D_RIGHT); // FULLSCREEN
+  check((await focusText()) === 'FULLSCREEN', `d-pad reaches FULLSCREEN (${await focusText()})`);
+  await press(D_RIGHT); // DONE (INSTALL APP hidden without event)
+  check((await focusText()) === 'DONE', `d-pad reaches DONE (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(200);
+  check(!(await page.locator('.options-overlay').isVisible()), 'A on DONE closes the options panel');
   await press(A);
   const started = await waitScreen(page, 'stageIntro', 5000).then(() => true).catch(() => false);
   check(started, 'gamepad A starts a match from the title menu');
@@ -772,9 +864,22 @@ async function gamepadRun(browser) {
   await page.waitForTimeout(200);
   check((await getState(page)).paused, 'gamepad Start pauses');
   await press(D_DOWN);
-  check((await focusText()) === 'QUIT TO TITLE', `d-pad down highlights QUIT TO TITLE (${await focusText()})`);
+  check((await focusText()) === 'OPTIONS', `d-pad down highlights OPTIONS (${await focusText()})`);
+  await press(D_DOWN);
+  check((await focusText()) === 'QUIT TO TITLE', `d-pad down reaches QUIT TO TITLE (${await focusText()})`);
   await press(D_UP);
-  check((await focusText()) === 'RESUME', `d-pad up returns to RESUME (${await focusText()})`);
+  check((await focusText()) === 'OPTIONS', `d-pad up returns to OPTIONS (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(180);
+  check(await page.locator('.options-overlay').isVisible(), 'A opens OPTIONS from the pause menu');
+  await press(B);
+  await page.waitForTimeout(180);
+  check(
+    !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.pause-overlay').isVisible()) &&
+      (await getState(page)).paused,
+    'B closes OPTIONS back to the paused game',
+  );
   await press(A);
   await page.waitForTimeout(200);
   check(!(await getState(page)).paused, 'A on RESUME resumes the match');
@@ -987,6 +1092,43 @@ async function pwaRun(browser) {
     `Chromium reports no installability errors${installability.errors.length ? ` (${installability.errors.map((e) => e.errorId ?? e).join(', ')})` : ''}`,
   );
 
+  // menu rework + in-app install entry
+  const titleButtons = (await page.locator('.title-screen .menu-buttons .btn').allTextContents()).map((t) => t.trim());
+  check(titleButtons.join(',') === 'START MATCH,HELP,OPTIONS', `title menu has 3 buttons (${titleButtons.join(', ')})`);
+  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  const optionsText = ((await page.locator('.options-overlay').textContent()) ?? '').trim();
+  check(
+    (await page.locator('.options-overlay').isVisible()) &&
+      optionsText.includes('Difficulty') &&
+      optionsText.includes('SOUND') &&
+      optionsText.includes('SHOW FPS'),
+    'OPTIONS opens the panel with difficulty, sound and FPS controls',
+  );
+  const installBtn = page.locator('.options-overlay .btn.install');
+  check(await installBtn.isHidden(), 'INSTALL APP stays hidden until the browser offers install');
+  const deferredInstall = await page.evaluate(() => {
+    window.__installPromptCalls = 0;
+    const ev = new Event('beforeinstallprompt', { cancelable: true });
+    ev.prompt = () => {
+      window.__installPromptCalls++;
+      return Promise.resolve({ outcome: 'accepted' });
+    };
+    ev.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' });
+    window.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  check(deferredInstall, 'beforeinstallprompt is deferred instead of auto-prompting');
+  await page.waitForTimeout(120);
+  check(await installBtn.isVisible(), 'INSTALL APP appears when beforeinstallprompt fires');
+  await installBtn.click();
+  await page.waitForTimeout(200);
+  const promptCalls = await page.evaluate(() => window.__installPromptCalls);
+  check(promptCalls === 1 && (await installBtn.isHidden()), `INSTALL APP opens the native prompt once and hides (${promptCalls} call)`);
+  await page.getByRole('button', { name: 'DONE' }).click();
+  await page.waitForTimeout(150);
+  check(!(await page.locator('.options-overlay').isVisible()), 'DONE closes the options panel');
+
   // offline reload: the cached app shell must boot without network
   let offline = { ok: false, screen: '', variance: 0, error: '' };
   try {
@@ -1008,6 +1150,41 @@ async function pwaRun(browser) {
   );
   if (!offline.ok) console.error('offline reload error:', offline.error);
   await context.close();
+
+  // Android fallback: no native prompt event -> INSTALL APP opens the steps sheet
+  const ANDROID_UA =
+    'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+  const { context: androidCtx, page: androidPage } = await newPage(
+    browser,
+    'pwa-android',
+    { width: 844, height: 390 },
+    { userAgent: ANDROID_UA },
+  );
+  await androidPage.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
+  await waitGame(androidPage);
+  await androidPage.waitForTimeout(450);
+  const notNow = androidPage.getByRole('button', { name: 'NOT NOW' });
+  if (await notNow.isVisible().catch(() => false)) {
+    await notNow.click();
+    await androidPage.waitForTimeout(160);
+  }
+  await androidPage.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await androidPage.waitForTimeout(180);
+  const androidInstall = androidPage.locator('.options-overlay .btn.install');
+  check(await androidInstall.isVisible(), 'INSTALL APP is offered on Android without a native prompt event');
+  await androidInstall.click();
+  await androidPage.waitForTimeout(200);
+  const stepsText = ((await androidPage.textContent('.install-steps').catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  check(
+    (await androidPage.locator('.install-help').isVisible()) &&
+      stepsText.includes('Install app') &&
+      stepsText.includes('Add to Home screen'),
+    'INSTALL APP opens the Android install help sheet with menu steps',
+  );
+  await androidPage.getByRole('button', { name: 'GOT IT' }).click();
+  await androidPage.waitForTimeout(160);
+  check(!(await androidPage.locator('.install-help').isVisible()), 'GOT IT closes the install help sheet');
+  await androidCtx.close();
 }
 
 // ---------------------------------------------------------------- main

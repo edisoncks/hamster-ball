@@ -1,13 +1,18 @@
 import { ROUND, type Difficulty } from '../core/config';
 import type { StandingRow } from '../round/scoring';
 import type { BallShape } from '../core/roster';
+import type { InstallPlatform } from '../mobile/install';
 import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
 
 export type HazardKind = 'pin' | 'ram' | 'sun';
 
 export interface ScreenCallbacks {
   onStart(): void;
-  onDifficulty(): void;
+  onDifficultySelect(d: Difficulty): void;
+  onOptions(): void;
+  onOptionsClose(): void;
+  onInstall(): void;
+  onInstallHelpClose(): void;
   onHelp(): void;
   onMute(): void;
   onFps(): void;
@@ -57,13 +62,17 @@ export class Screens {
   readonly helpOverlay: HTMLElement;
   readonly pauseOverlay: HTMLElement;
   readonly fullscreenPrompt: HTMLElement;
+  readonly optionsOverlay: HTMLElement;
+  readonly installHelpOverlay: HTMLElement;
 
-  private readonly difficultyBtn: HTMLButtonElement;
+  private readonly difficultyBtns: HTMLButtonElement[] = [];
   private readonly muteBtns: HTMLButtonElement[] = [];
   private readonly fpsBtns: HTMLButtonElement[] = [];
   private readonly fullscreenBtns: HTMLButtonElement[] = [];
-  private readonly pauseMuteBtn: HTMLButtonElement;
-  private readonly titleMuteBtn: HTMLButtonElement;
+  private readonly installBtn: HTMLButtonElement;
+  private readonly fullscreenBtn: HTMLButtonElement;
+  private readonly installSteps: HTMLElement;
+  private readonly installNote: HTMLElement;
 
   private readonly countdownNum: HTMLElement;
   private readonly introCard: HTMLElement;
@@ -86,20 +95,11 @@ export class Screens {
     const btnRow = el('div', 'menu-buttons');
     const startBtn = makeButton('START MATCH', 'btn primary big');
     startBtn.addEventListener('click', () => cb.onStart());
-    this.difficultyBtn = makeButton('DIFFICULTY: NORMAL', 'btn');
-    this.difficultyBtn.addEventListener('click', () => cb.onDifficulty());
     const helpBtn = makeButton('HELP', 'btn');
     helpBtn.addEventListener('click', () => cb.onHelp());
-    this.titleMuteBtn = makeButton('MUTE: OFF', 'btn');
-    this.muteBtns.push(this.titleMuteBtn);
-    this.titleMuteBtn.addEventListener('click', () => cb.onMute());
-    const titleFpsBtn = makeButton('FPS: OFF', 'btn');
-    this.fpsBtns.push(titleFpsBtn);
-    titleFpsBtn.addEventListener('click', () => cb.onFps());
-    const titleFsBtn = makeButton('FULLSCREEN', 'btn');
-    this.fullscreenBtns.push(titleFsBtn);
-    titleFsBtn.addEventListener('click', () => cb.onFullscreen());
-    btnRow.append(startBtn, this.difficultyBtn, helpBtn, this.titleMuteBtn, titleFpsBtn, titleFsBtn);
+    const optionsBtn = makeButton('OPTIONS', 'btn');
+    optionsBtn.addEventListener('click', () => cb.onOptions());
+    btnRow.append(startBtn, helpBtn, optionsBtn);
     menu.appendChild(btnRow);
 
     const legend = el('div', 'legend');
@@ -178,7 +178,7 @@ export class Screens {
       ['M', 'Mute'],
       ['F', 'Show or hide the FPS counter'],
       ['T', 'Telemetry overlay'],
-      ['Fullscreen', 'Use the FULLSCREEN button on the title or pause menu'],
+      ['Options', 'Title or pause → OPTIONS: difficulty, sound, FPS, fullscreen, install app'],
       ['Gamepad', 'Move: stick / D-pad · Dash: A or RT · Pause: Start · Menus: stick / D-pad, A confirm, B back'],
     ]) {
       const li = el('li', '');
@@ -240,18 +240,11 @@ export class Screens {
     const pauseBtns = el('div', 'pause-buttons');
     const resumeBtn = makeButton('RESUME', 'btn primary');
     resumeBtn.addEventListener('click', () => cb.onResume());
+    const pauseOptionsBtn = makeButton('OPTIONS', 'btn');
+    pauseOptionsBtn.addEventListener('click', () => cb.onOptions());
     const quitBtn = makeButton('QUIT TO TITLE', 'btn');
     quitBtn.addEventListener('click', () => cb.onQuitToTitle());
-    this.pauseMuteBtn = makeButton('MUTE: OFF', 'btn');
-    this.muteBtns.push(this.pauseMuteBtn);
-    this.pauseMuteBtn.addEventListener('click', () => cb.onMute());
-    const pauseFpsBtn = makeButton('FPS: OFF', 'btn');
-    this.fpsBtns.push(pauseFpsBtn);
-    pauseFpsBtn.addEventListener('click', () => cb.onFps());
-    const pauseFsBtn = makeButton('FULLSCREEN', 'btn');
-    this.fullscreenBtns.push(pauseFsBtn);
-    pauseFsBtn.addEventListener('click', () => cb.onFullscreen());
-    pauseBtns.append(resumeBtn, quitBtn, this.pauseMuteBtn, pauseFpsBtn, pauseFsBtn);
+    pauseBtns.append(resumeBtn, pauseOptionsBtn, quitBtn);
     pausePanel.appendChild(pauseBtns);
     this.pauseOverlay.appendChild(pausePanel);
     parent.appendChild(this.pauseOverlay);
@@ -271,6 +264,84 @@ export class Screens {
     fsPanel.appendChild(fsBtns);
     this.fullscreenPrompt.appendChild(fsPanel);
     parent.appendChild(this.fullscreenPrompt);
+
+    // --- options panel (shared by title and pause) --------------------------------
+    this.optionsOverlay = el('div', 'overlay options-overlay');
+    this.optionsOverlay.hidden = true;
+    this.optionsOverlay.setAttribute('role', 'dialog');
+    this.optionsOverlay.setAttribute('aria-modal', 'true');
+    this.optionsOverlay.setAttribute('aria-label', 'Options');
+    const optPanel = el('div', 'panel options-panel');
+    optPanel.appendChild(el('h2', '', 'OPTIONS'));
+
+    const diffRow = el('div', 'opt-row');
+    diffRow.appendChild(el('span', 'opt-label', 'Difficulty'));
+    const seg = el('div', 'opt-seg');
+    for (const d of ['EASY', 'NORMAL', 'HARD'] as const) {
+      const b = el('button', 'seg-btn', d);
+      b.type = 'button';
+      b.dataset.difficulty = d;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => cb.onDifficultySelect(d));
+      this.difficultyBtns.push(b);
+      seg.appendChild(b);
+    }
+    diffRow.appendChild(seg);
+    optPanel.appendChild(diffRow);
+
+    const optGrid = el('div', 'opt-grid');
+    const soundBtn = makeButton('SOUND: ON', 'btn');
+    this.muteBtns.push(soundBtn);
+    soundBtn.addEventListener('click', () => cb.onMute());
+    const fpsBtn = makeButton('SHOW FPS: OFF', 'btn');
+    this.fpsBtns.push(fpsBtn);
+    fpsBtn.addEventListener('click', () => cb.onFps());
+    this.fullscreenBtn = makeButton('FULLSCREEN', 'btn');
+    this.fullscreenBtns.push(this.fullscreenBtn);
+    this.fullscreenBtn.addEventListener('click', () => cb.onFullscreen());
+    this.installBtn = makeButton('INSTALL APP', 'btn install');
+    this.installBtn.hidden = true;
+    this.installBtn.addEventListener('click', () => cb.onInstall());
+    optGrid.append(soundBtn, fpsBtn, this.fullscreenBtn, this.installBtn);
+    optPanel.appendChild(optGrid);
+
+    const optActions = el('div', 'panel-actions');
+    const doneBtn = makeButton('DONE', 'btn primary');
+    doneBtn.addEventListener('click', () => cb.onOptionsClose());
+    optActions.appendChild(doneBtn);
+    optPanel.appendChild(optActions);
+
+    this.optionsOverlay.appendChild(optPanel);
+    this.optionsOverlay.addEventListener('click', (e) => {
+      if (e.target === this.optionsOverlay) cb.onOptionsClose();
+    });
+    parent.appendChild(this.optionsOverlay);
+
+    // --- install help sheet (manual steps on Android / iOS) -----------------------
+    this.installHelpOverlay = el('div', 'overlay install-help');
+    this.installHelpOverlay.hidden = true;
+    this.installHelpOverlay.setAttribute('role', 'dialog');
+    this.installHelpOverlay.setAttribute('aria-modal', 'true');
+    this.installHelpOverlay.setAttribute('aria-label', 'Install Hamster Ball');
+    const installPanel = el('div', 'panel install-panel');
+    installPanel.appendChild(el('h2', '', 'Install Hamster Ball'));
+    installPanel.appendChild(
+      el('p', 'fullscreen-tip', 'Add Hamster Ball to your home screen and play in its own window.'),
+    );
+    this.installSteps = el('ol', 'install-steps');
+    installPanel.appendChild(this.installSteps);
+    this.installNote = el('p', 'install-note');
+    installPanel.appendChild(this.installNote);
+    const installBtns = el('div', 'fullscreen-buttons');
+    const gotItBtn = makeButton('GOT IT', 'btn primary');
+    gotItBtn.addEventListener('click', () => cb.onInstallHelpClose());
+    installBtns.appendChild(gotItBtn);
+    installPanel.appendChild(installBtns);
+    this.installHelpOverlay.appendChild(installPanel);
+    this.installHelpOverlay.addEventListener('click', (e) => {
+      if (e.target === this.installHelpOverlay) cb.onInstallHelpClose();
+    });
+    parent.appendChild(this.installHelpOverlay);
   }
 
   // --- title ---------------------------------------------------------------
@@ -284,19 +355,23 @@ export class Screens {
   }
 
   setDifficultyLabel(d: Difficulty): void {
-    this.difficultyBtn.textContent = `DIFFICULTY: ${d}`;
+    for (const b of this.difficultyBtns) {
+      const active = b.dataset.difficulty === d;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
   }
 
   setMuted(muted: boolean): void {
-    for (const b of this.muteBtns) b.textContent = muted ? 'MUTE: ON' : 'MUTE: OFF';
+    for (const b of this.muteBtns) b.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
   }
 
   setFpsLabel(enabled: boolean): void {
-    for (const b of this.fpsBtns) b.textContent = enabled ? 'FPS: ON' : 'FPS: OFF';
+    for (const b of this.fpsBtns) b.textContent = enabled ? 'SHOW FPS: ON' : 'SHOW FPS: OFF';
   }
 
   setFullscreenAvailable(available: boolean): void {
-    for (const b of this.fullscreenBtns) b.hidden = !available;
+    this.fullscreenBtn.hidden = !available;
     if (!available) this.fullscreenPrompt.hidden = true;
   }
 
@@ -310,6 +385,53 @@ export class Screens {
 
   isFullscreenPromptVisible(): boolean {
     return !this.fullscreenPrompt.hidden;
+  }
+
+  setOptionsVisible(visible: boolean): void {
+    this.optionsOverlay.hidden = !visible;
+  }
+
+  isOptionsVisible(): boolean {
+    return !this.optionsOverlay.hidden;
+  }
+
+  setInstallVisible(visible: boolean): void {
+    this.installBtn.hidden = !visible;
+  }
+
+  showInstallHelp(platform: InstallPlatform): void {
+    clearNode(this.installSteps);
+    const steps =
+      platform === 'ios'
+        ? [
+            'Tap the Share button.',
+            'Scroll down and tap Add to Home Screen.',
+            'Tap Add to put Hamster Ball on your home screen.',
+          ]
+        : [
+            'Open the browser menu (⋮).',
+            'Tap Install app or Add to Home screen.',
+            'Confirm to add Hamster Ball to your home screen.',
+          ];
+    for (let i = 0; i < steps.length; i++) {
+      const li = el('li', '');
+      li.appendChild(el('span', 'step-num', String(i + 1)));
+      li.appendChild(el('span', '', steps[i]));
+      this.installSteps.appendChild(li);
+    }
+    this.installNote.textContent =
+      platform === 'ios'
+        ? 'On Android: open the browser menu and choose Install app or Add to Home screen.'
+        : 'On iPhone / iPad: tap Share, then Add to Home Screen.';
+    this.installHelpOverlay.hidden = false;
+  }
+
+  hideInstallHelp(): void {
+    this.installHelpOverlay.hidden = true;
+  }
+
+  isInstallHelpVisible(): boolean {
+    return !this.installHelpOverlay.hidden;
   }
 
   // --- stage intro -----------------------------------------------------------

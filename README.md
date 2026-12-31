@@ -23,7 +23,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
-- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T. **FPS counter** — F (or the FPS button on the title and pause menus; the choice is saved).
+- **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T. **FPS counter** — F (or the SHOW FPS toggle in OPTIONS on the title or pause menu; the choice is saved).
 - **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses. On menus (title, help, pause, match results): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back (closes help, resumes from pause). Start starts a match on the title, skips intros and pauses/resumes during play.
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
@@ -51,14 +51,14 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ## UI and options
 
-- Title: START MATCH, DIFFICULTY (cycles EASY / NORMAL / HARD), HELP, MUTE, FPS (toggles the FPS counter). Enter or Space starts a match.
+- Title: **START MATCH**, **HELP**, **OPTIONS**. The shared OPTIONS panel (open from the title or pause menu) holds Difficulty (EASY / NORMAL / HARD segments), SOUND, SHOW FPS, FULLSCREEN and INSTALL APP. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space starts a match.
 - URL options:
   - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`).
   - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
   - `?quality=low|high` — force a quality preset (touch devices start low).
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
   - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script.
-- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** buttons are also on the title and pause menus ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
+- Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
 
@@ -81,9 +81,11 @@ Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
 
 ## Install as an app (PWA)
 
-The built game ships a web app manifest (`public/manifest.json`), rendered capsule-ball icons, and a build-generated service worker (`dist/sw.js`). On desktop Chrome/Edge and on Android, use the browser's **Install app** action (address bar icon or menu). On iPhone/iPad Safari, use **Share → Add to Home Screen**. The installed app runs in a standalone landscape window, and after the first complete load it boots offline from the service-worker precache. A new deploy refreshes the cache on the next load.
+The built game ships a web app manifest (`public/manifest.json`), rendered capsule-ball icons, and a build-generated service worker (`dist/sw.js`). Open **OPTIONS** on the title screen and tap **INSTALL APP**: browsers that offer installation (`beforeinstallprompt`) get the native install dialog, while Android/iOS browsers without that event show the browser menu steps instead. You can also use the browser's own **Install app** / **Add to Home Screen** action. The installed app runs in a standalone landscape window, and after the first complete load it boots offline from the service-worker precache. A new deploy refreshes the cache on the next load.
 
 The favicon and app icons are rendered from the game's own 3D hamster ball (Nibbles in the gacha capsule) on a sky-blue badge with an ink outline.
+
+**Brave on Android:** Brave currently installs PWAs as home-screen shortcuts that open inside Brave instead of standalone apps (upstream issue [brave-browser #56133](https://github.com/brave/brave-browser/issues/56133)), and recent Brave builds hide the standalone Install entry. Use Chrome or Edge on Android for a standalone app, or enable `brave://flags/#android-install-any-page-as-diy-app-stopgap` in Brave to restore the install-as-app option.
 
 ## Deploying to GitHub Pages
 

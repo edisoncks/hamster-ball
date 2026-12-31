@@ -30,6 +30,7 @@ import {
   requestFullscreen,
   toggleFullscreen,
 } from '../mobile/fullscreen';
+import { InstallManager } from '../mobile/install';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
 import { CameraRig, type CameraBall } from '../rendering/camera';
 import { Effects } from '../rendering/effects';
@@ -144,6 +145,7 @@ export class Game {
   private readonly gamepad = new GamepadSource();
   private readonly player: PlayerController;
   private readonly audio = new AudioEngine();
+  private readonly install: InstallManager;
   private readonly screens: Screens;
   private readonly hud: Hud;
   private readonly mobile: MobileControls | null = null;
@@ -249,13 +251,32 @@ export class Game {
     window.addEventListener('keydown', this.handleFlowKey);
 
     // --- UI -----------------------------------------------------------------------
+    this.install = new InstallManager(() => this.syncInstallUi());
     const callbacks = {
       onStart: () => {
         this.unlockAudio();
         this.audio.click();
         this.startMatch(this.matchStartStage, false);
       },
-      onDifficulty: () => this.cycleDifficulty(),
+      onDifficultySelect: (d: Difficulty) => this.selectDifficulty(d),
+      onOptions: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.openOptions();
+      },
+      onOptionsClose: () => {
+        this.audio.click();
+        this.closeOptions();
+      },
+      onInstall: () => {
+        this.unlockAudio();
+        this.audio.click();
+        void this.handleInstallClick();
+      },
+      onInstallHelpClose: () => {
+        this.audio.click();
+        this.closeInstallHelp();
+      },
       onHelp: () => this.toggleHelp(),
       onMute: () => this.toggleMute(),
       onFps: () => this.toggleFps(),
@@ -287,6 +308,7 @@ export class Game {
     this.screens.setFpsLabel(this.showFps);
     this.screens.setFullscreenAvailable(this.fullscreenSupported);
     this.screens.setFullscreenLabel(isFullscreen());
+    this.install.start();
     this.stopFullscreenWatch = onFullscreenChange(() => this.handleFullscreenChange());
     this.hud = new Hud(options.uiRoot);
 
@@ -387,6 +409,7 @@ export class Game {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.setCursorHidden(false);
     this.stopFullscreenWatch();
+    this.install.dispose();
     this.keyboard.dispose();
     this.gamepad.dispose();
     this.stageVisual?.dispose();
@@ -524,25 +547,55 @@ export class Game {
     this.audio.click();
   }
 
-  private cycleDifficulty(): void {
-    this.audio.unlock();
-    const idx = DIFFICULTIES.indexOf(this.difficulty);
-    this.difficulty = DIFFICULTIES[(idx + 1) % DIFFICULTIES.length];
-    try {
-      localStorage.setItem(STORAGE_KEYS.difficulty, this.difficulty);
-    } catch {
-      /* storage may be unavailable */
+  private selectDifficulty(d: Difficulty): void {
+    this.unlockAudio();
+    if (DIFFICULTIES.includes(d) && d !== this.difficulty) {
+      this.difficulty = d;
+      try {
+        localStorage.setItem(STORAGE_KEYS.difficulty, d);
+      } catch {
+        /* storage may be unavailable */
+      }
+      this.screens.setDifficultyLabel(d);
+      for (const bot of this.bots) bot.setDifficulty(d);
     }
-    this.screens.setDifficultyLabel(this.difficulty);
-    for (const bot of this.bots) bot.setDifficulty(this.difficulty);
     this.audio.click();
+  }
+
+  private openOptions(): void {
+    if (this.screens.isInstallHelpVisible()) return;
+    this.screens.setOptionsVisible(true);
+  }
+
+  private closeOptions(): void {
+    this.screens.setOptionsVisible(false);
+    this.screens.hideInstallHelp();
+  }
+
+  private closeInstallHelp(): void {
+    this.screens.hideInstallHelp();
+  }
+
+  private syncInstallUi(): void {
+    this.screens.setInstallVisible(this.install.available);
+  }
+
+  private async handleInstallClick(): Promise<void> {
+    const result = await this.install.promptOrInstructions();
+    this.syncInstallUi();
+    if (result === 'instructions') {
+      this.screens.setOptionsVisible(false);
+      this.screens.showInstallHelp(this.install.platform);
+    }
   }
 
   // --- gamepad ---------------------------------------------------------------------------------
 
   /** Which on-screen menu (if any) the gamepad can navigate right now. */
   private activeMenuRoot(): HTMLElement | null {
+    if (this.screens.isInstallHelpVisible()) return this.screens.installHelpOverlay;
     if (this.screens.isFullscreenPromptVisible()) return this.screens.fullscreenPrompt;
+    if (this.screens.isOptionsVisible()) return this.screens.optionsOverlay;
     if (this.helpOpen || this.screens.isHelpVisible()) return this.screens.helpOverlay;
     if (this.screen === 'title') return this.screens.titleScreen;
     if (this.screen === 'matchResults') return this.screens.matchResults;
@@ -609,7 +662,13 @@ export class Game {
       if (screen === 'stageIntro' && this.introTimer > 0.2) this.skipStageIntro();
     }
     if (gp.pausePressed) {
-      if (screen === 'title' && !this.screens.isHelpVisible() && !this.screens.isFullscreenPromptVisible()) {
+      if (
+        screen === 'title' &&
+        !this.screens.isHelpVisible() &&
+        !this.screens.isFullscreenPromptVisible() &&
+        !this.screens.isOptionsVisible() &&
+        !this.screens.isInstallHelpVisible()
+      ) {
         this.audio.click();
         this.startMatch(this.matchStartStage, false);
       } else if (screen !== 'stageIntro') {
@@ -638,7 +697,13 @@ export class Game {
         this.padDirRepeatAt = now + 170;
       }
       if (gp.backPressed) {
-        if (this.helpOpen || this.screens.isHelpVisible()) this.closeHelp();
+        if (this.screens.isInstallHelpVisible()) {
+          this.closeInstallHelp();
+          this.audio.click();
+        } else if (this.screens.isOptionsVisible()) {
+          this.closeOptions();
+          this.audio.click();
+        } else if (this.helpOpen || this.screens.isHelpVisible()) this.closeHelp();
         else if (this.paused) this.togglePause();
       }
       if (gp.confirmPressed) {
@@ -670,7 +735,13 @@ export class Game {
   private handleFlowKey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     if (e.code === 'Enter' || e.code === 'Space') {
-      if (this.screen === 'title' && !this.screens.isHelpVisible() && !this.screens.isFullscreenPromptVisible()) {
+      if (
+        this.screen === 'title' &&
+        !this.screens.isHelpVisible() &&
+        !this.screens.isFullscreenPromptVisible() &&
+        !this.screens.isOptionsVisible() &&
+        !this.screens.isInstallHelpVisible()
+      ) {
         e.preventDefault();
         this.unlockAudio();
         this.audio.click();
@@ -686,7 +757,13 @@ export class Game {
     this.unlockAudio();
     switch (action) {
       case 'pause':
-        if (this.helpOpen) {
+        if (this.screens.isInstallHelpVisible()) {
+          this.closeInstallHelp();
+          this.audio.click();
+        } else if (this.screens.isOptionsVisible()) {
+          this.closeOptions();
+          this.audio.click();
+        } else if (this.helpOpen) {
           this.closeHelp();
         } else {
           this.togglePause();
@@ -768,6 +845,8 @@ export class Game {
     this.screen = 'title';
     this.paused = false;
     this.helpOpen = false;
+    this.screens.setOptionsVisible(false);
+    this.screens.hideInstallHelp();
     this.screens.hideStageIntro();
     this.screens.setCountdown(null);
     this.screens.hideRoundResults();
@@ -827,6 +906,8 @@ export class Game {
 
   private startMatch(startStage: StageId, skipIntro: boolean): void {
     this.screens.setFullscreenPrompt(false);
+    this.screens.setOptionsVisible(false);
+    this.screens.hideInstallHelp();
     this.screens.hideTitle();
     this.screens.hideRoundResults();
     this.screens.hideMatchResults();

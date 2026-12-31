@@ -660,6 +660,178 @@ kbd {
   flex-wrap: wrap;
 }
 
+/* ---------- options panel ---------- */
+
+.overlay.options-overlay {
+  z-index: 9;
+}
+
+.options-panel {
+  width: min(480px, 94vw);
+  max-height: 94vh;
+  overflow: auto;
+  padding: 16px 20px;
+  animation: card-in 0.2s ease-out;
+}
+
+.options-panel h2 {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.opt-row {
+  display: grid;
+  grid-template-columns: 105px 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.opt-label {
+  font-weight: 800;
+  font-size: 0.86rem;
+  text-align: left;
+}
+
+.opt-seg {
+  display: flex;
+  gap: 6px;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 6px 8px;
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+  background: #fff8ec;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.07s ease, box-shadow 0.07s ease, background 0.12s ease;
+}
+
+.seg-btn:hover {
+  background: #fff;
+}
+
+.seg-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.seg-btn.on {
+  background: var(--dash);
+}
+
+.seg-btn:focus-visible {
+  outline: 3px dashed var(--ink);
+  outline-offset: 2px;
+}
+
+.seg-btn.pad-focus {
+  outline: 4px solid var(--sunflower);
+  outline-offset: 2px;
+}
+
+.opt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.opt-grid .btn {
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  border-width: 2px;
+  border-radius: 11px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.opt-grid .btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.btn.install {
+  background: var(--sunflower);
+}
+
+.btn.install:hover,
+.btn.install.pad-focus {
+  background: #f7d47c;
+}
+
+.options-panel .panel-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+/* ---------- install help sheet ---------- */
+
+.overlay.install-help {
+  z-index: 10;
+}
+
+.install-panel {
+  width: min(440px, 92vw);
+  text-align: center;
+  animation: card-in 0.2s ease-out;
+}
+
+.install-panel h2 {
+  margin: 0 0 6px;
+  font-size: 1.55rem;
+  font-weight: 900;
+}
+
+.install-steps {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.install-steps li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.step-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sky);
+  border: 2px solid var(--ink);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.85rem;
+}
+
+.install-note {
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #6b5a4d;
+}
+
 /* ---------- HUD ---------- */
 
 .hud {
@@ -1236,6 +1408,52 @@ kbd {
   .panel {
     padding: 14px 16px;
     border-radius: 18px;
+  }
+  .options-panel {
+    padding: 12px 14px;
+  }
+  .options-panel h2 {
+    font-size: 1.2rem;
+    margin-bottom: 8px;
+  }
+  .opt-row {
+    grid-template-columns: 88px 1fr;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+  .opt-label,
+  .seg-btn {
+    font-size: 0.74rem;
+  }
+  .seg-btn {
+    padding: 4px 6px;
+  }
+  .opt-grid {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .opt-grid .btn {
+    padding: 5px 6px;
+    font-size: 0.72rem;
+    border-radius: 9px;
+  }
+  .options-panel .panel-actions .btn {
+    padding: 6px 18px;
+    font-size: 0.84rem;
+  }
+  .install-panel h2 {
+    font-size: 1.25rem;
+  }
+  .install-steps {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .install-steps li {
+    font-size: 0.8rem;
+  }
+  .install-note {
+    font-size: 0.72rem;
+    margin-bottom: 8px;
   }
   .intro-title {
     font-size: 1.4rem;

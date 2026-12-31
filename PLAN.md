@@ -75,3 +75,5 @@ Milestone checklist. All milestones are complete.
 - [x] Open Graph / Twitter link-preview metadata + 1200×630 og-image.jpg; README embeds the main-menu screenshot
 - [x] Player-following 21.5 m gameplay camera with 5 m rim-inset look target
 - [x] Rendered capsule-ball favicon and PWA icons (sky badge), web app manifest, build-generated offline service worker
+- [x] Menu rework: shared Options panel (title START MATCH/HELP/OPTIONS; pause RESUME/OPTIONS/QUIT; segmented difficulty, sound, FPS, fullscreen)
+- [x] In-app INSTALL APP entry (deferred beforeinstallprompt + Android/iOS steps sheet) and menu/install QA checks
