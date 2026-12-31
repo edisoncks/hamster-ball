@@ -816,6 +816,200 @@ async function gamepadRun(browser) {
   await context.close();
 }
 
+// ---------------------------------------------------------------- PWA
+async function pwaRun(browser) {
+  console.log('\n=== PWA / icons ===');
+  const { context, page } = await newPage(browser, 'pwa');
+  await page.goto(`${BASE}/?qa=1&seed=42`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(400);
+
+  // head metadata and icon links
+  const head = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('link[rel="icon"]')].map((l) => ({
+      href: l.getAttribute('href') ?? '',
+      type: l.getAttribute('type') ?? '',
+      sizes: l.getAttribute('sizes') ?? '',
+    }));
+    return {
+      icons: links,
+      apple: document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href') ?? '',
+      manifest: document.querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
+      themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? '',
+      mobileCapable: document.querySelector('meta[name="mobile-web-app-capable"]')?.getAttribute('content') ?? '',
+      appleCapable: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute('content') ?? '',
+    };
+  });
+  const iconHrefs = head.icons.map((i) => i.href);
+  check(
+    iconHrefs.some((h) => h.includes('favicon.ico')) &&
+      iconHrefs.some((h) => h.includes('favicon-32.png')) &&
+      iconHrefs.some((h) => h.includes('favicon-16.png')) &&
+      !iconHrefs.some((h) => h.startsWith('data:')),
+    'favicon links use the rendered capsule icons (ico + 16/32 PNG, no inline SVG)',
+  );
+  check(head.apple.endsWith('icons/apple-touch-icon.png'), 'apple-touch-icon link is set');
+  check(head.manifest.endsWith('manifest.json'), 'web app manifest link is set');
+  check(
+    head.themeColor.toLowerCase() === '#bfe3f2' && head.mobileCapable === 'yes' && head.appleCapable === 'yes',
+    'theme-color and mobile web app meta tags are set',
+  );
+
+  // manifest
+  const manifestRes = await fetch(`${BASE}/manifest.json`);
+  const manifestType = manifestRes.headers.get('content-type') ?? '';
+  const manifest = await manifestRes.json();
+  check(manifestRes.ok && /json/.test(manifestType), `manifest.json is served (${manifestType})`);
+  check(
+    manifest.name === 'Hamster Ball' &&
+      manifest.short_name === 'Hamster Ball' &&
+      manifest.display === 'standalone' &&
+      manifest.start_url === './' &&
+      manifest.scope === './',
+    'manifest has name, standalone display, relative start_url and scope',
+  );
+  const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
+  const findIcon = (size, purpose) =>
+    icons.find((i) => i.sizes === size && (i.purpose ?? 'any').split(/\s+/).includes(purpose));
+  check(Boolean(findIcon('192x192', 'any') && findIcon('512x512', 'any')), 'manifest lists 192 and 512 any-purpose icons');
+  check(Boolean(findIcon('512x512', 'maskable')), 'manifest lists a 512 maskable icon');
+
+  // icon files: PNG dimensions + ICO container
+  const iconChecks = await page.evaluate(async () => {
+    const expectedPngs = [
+      ['icons/favicon-16.png', 16],
+      ['icons/favicon-32.png', 32],
+      ['icons/apple-touch-icon.png', 180],
+      ['icons/icon-192.png', 192],
+      ['icons/icon-512.png', 512],
+      ['icons/icon-maskable-512.png', 512],
+    ];
+    const pngs = [];
+    for (const [path, expected] of expectedPngs) {
+      const r = await fetch('./' + path);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      const view = new DataView(buf.buffer);
+      const isPng = buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      pngs.push({
+        path,
+        ok: r.ok,
+        type: r.headers.get('content-type') ?? '',
+        bytes: buf.length,
+        isPng,
+        w: isPng ? view.getUint32(16) : 0,
+        h: isPng ? view.getUint32(20) : 0,
+        expected,
+      });
+    }
+    const icoRes = await fetch('./favicon.ico');
+    const icoBuf = new Uint8Array(await icoRes.arrayBuffer());
+    const icoView = new DataView(icoBuf.buffer);
+    return {
+      pngs,
+      ico: {
+        ok: icoRes.ok,
+        bytes: icoBuf.length,
+        count: icoRes.ok && icoBuf.length > 6 ? icoView.getUint16(4, true) : 0,
+        magic: icoBuf.length > 4 && icoView.getUint16(0, true) === 0 && icoView.getUint16(2, true) === 1,
+      },
+    };
+  });
+  check(
+    iconChecks.pngs.every((i) => i.ok && i.isPng && i.type.startsWith('image/png') && i.w === i.expected && i.h === i.expected),
+    'all PNG icons are served with the expected dimensions',
+  );
+  check(
+    iconChecks.ico.ok && iconChecks.ico.magic && iconChecks.ico.count >= 3 && iconChecks.ico.bytes > 1000,
+    `favicon.ico is a multi-size icon (${iconChecks.ico.count} sizes, ${iconChecks.ico.bytes} bytes)`,
+  );
+  for (const icon of icons) {
+    const src = icon.src.replace(/^\.\//, '');
+    const res = await fetch(`${BASE}/${src}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const dims =
+      buf.length > 24 && buf.toString('ascii', 1, 4) === 'PNG'
+        ? { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+        : null;
+    const [w, h] = icon.sizes.split('x').map(Number);
+    check(
+      res.ok && (res.headers.get('content-type') ?? '').startsWith('image/png') && dims && dims.width === w && dims.height === h,
+      `manifest icon ${icon.src} (${icon.sizes}, ${icon.purpose}) is valid`,
+    );
+  }
+
+  // service worker registration + precache
+  let sw = { ready: false };
+  try {
+    sw = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const deadline = Date.now() + 5000;
+      while (!navigator.serviceWorker.controller && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const names = await caches.keys();
+      const name = names.find((n) => n.startsWith('hamster-ball-')) ?? '';
+      const keys = name ? await (await caches.open(name)).keys() : [];
+      return {
+        ready: true,
+        active: reg.active?.state ?? '',
+        controlled: !!navigator.serviceWorker.controller,
+        cacheName: name,
+        cacheNames: names,
+        cached: keys.map((k) => new URL(k.url).pathname),
+      };
+    });
+  } catch (err) {
+    console.error('service worker check failed:', err.message);
+  }
+  check(sw.ready && sw.active === 'activated', `service worker is active (${sw.active})`);
+  check(sw.controlled, 'service worker controls the page after registration');
+  check(sw.cacheNames?.some((n) => n.startsWith('hamster-ball-')), `service worker cache exists (${sw.cacheName})`);
+  const cachedHas = (needle) => (sw.cached ?? []).some((p) => p.endsWith(needle));
+  check(
+    cachedHas('index.html') &&
+      cachedHas('manifest.json') &&
+      cachedHas('favicon.ico') &&
+      (sw.cached ?? []).some((p) => p.endsWith('.js') && p.includes('/assets/')),
+    `precache holds ${sw.cached?.length ?? 0} files including the app shell and assets`,
+  );
+
+  // Chromium installability audit (manifest + icons + service worker)
+  let installability = { ok: false, errors: ['not run'] };
+  try {
+    const cdp = await context.newCDPSession(page);
+    const res = await cdp.send('Page.getInstallabilityErrors');
+    installability = { ok: true, errors: res.installabilityErrors ?? [] };
+  } catch (err) {
+    installability = { ok: false, errors: [err.message] };
+  }
+  check(
+    installability.ok && installability.errors.length === 0,
+    `Chromium reports no installability errors${installability.errors.length ? ` (${installability.errors.map((e) => e.errorId ?? e).join(', ')})` : ''}`,
+  );
+
+  // offline reload: the cached app shell must boot without network
+  let offline = { ok: false, screen: '', variance: 0, error: '' };
+  try {
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'load', timeout: 15000 });
+    await waitGame(page);
+    await page.waitForTimeout(600);
+    const state = await getState(page);
+    const v = await canvasVariance(page);
+    offline = { ok: true, screen: state.screen, variance: v.variance, error: '' };
+  } catch (err) {
+    offline = { ok: false, screen: '', variance: 0, error: err.message };
+  } finally {
+    await context.setOffline(false);
+  }
+  check(
+    offline.ok && offline.screen === 'title' && offline.variance > 25,
+    `offline reload boots the title screen from cache (screen ${offline.screen || 'n/a'}, var ${offline.variance.toFixed(0)})`,
+  );
+  if (!offline.ok) console.error('offline reload error:', offline.error);
+  await context.close();
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   await startServer();
@@ -823,6 +1017,7 @@ async function main() {
   try {
     await desktopRun(browser, 'high', true);
     await desktopRun(browser, 'low', false);
+    await pwaRun(browser);
     for (const stageId of STAGES) await stageRun(browser, 'high', stageId);
     for (const stageId of STAGES) await stageRun(browser, 'low', stageId);
     await mobileRun(browser);

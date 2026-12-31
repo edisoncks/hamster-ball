@@ -73,3 +73,5 @@ Milestone checklist. All milestones are complete.
 - [x] FPS counter toggle (title/pause buttons, F key, persisted) + longer 6 s stage-intro card
 - [x] Fullscreen prompt on touch devices, FULLSCREEN/EXIT buttons, landscape lock attempt + QA checks
 - [x] Open Graph / Twitter link-preview metadata + 1200×630 og-image.jpg; README embeds the main-menu screenshot
+- [x] Player-following 21.5 m gameplay camera with 5 m rim-inset look target
+- [x] Rendered capsule-ball favicon and PWA icons (sky badge), web app manifest, build-generated offline service worker

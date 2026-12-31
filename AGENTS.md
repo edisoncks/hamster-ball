@@ -7,8 +7,8 @@ Maintainer reference: architecture map, contracts, rendering rules, gameplay sys
 - Vite + TypeScript (strict) + Three.js. No UI framework. Runtime dependency: `three`.
 - Dev dependencies: `typescript`, `vite`, `@types/three`, `vitest`, `playwright` (QA only).
 - Deploy: `.github/workflows/pages.yml` builds and deploys `dist/` to GitHub Pages on push to `main`; `vite.config.ts` sets `base: './'` so the bundle works from a project subpath.
-- `npm run dev` / `npm run build` / `npm run preview` / `npm test` / `npm run qa` (`qa` needs a prior `npm run build`).
-- Fully offline runtime: no CDN, no remote fonts, no network requests (enforced by the QA script).
+- `npm run dev` / `npm run build` / `npm run preview` / `npm test` / `npm run qa` (`qa` needs a prior `npm run build`). `npm run build` runs `tsc --noEmit`, `vite build`, then `node scripts/build-sw.mjs` to write `dist/sw.js`.
+- Fully offline runtime: no CDN, no remote fonts, no network requests (enforced by the QA script). After the service worker installs, the built game also boots offline.
 
 ### Pinned tool versions
 
@@ -31,7 +31,7 @@ All tool versions are exact (no ranges) in their config files:
 
 ```
 index.html               canvas + #ui root + style.css link
-src/main.ts              URL options (?stage, ?seed, ?quality, ?touch, ?qa), bootstrap, debug hook install
+src/main.ts              URL options (?stage, ?seed, ?quality, ?touch, ?qa), bootstrap, debug hook install, production service-worker registration
 src/app/game.ts          renderer/scene wiring, fixed-step loop, screen state machine, input merge, debug hooks
 src/app/title-scene.ts   title backdrop: turntable + four idling hamster balls + props
 src/core/config.ts       shared tuning numbers, difficulty table, stage ids, rotation, storage keys
@@ -77,8 +77,11 @@ src/mobile/joystick.ts    VirtualJoystick (pointer events), MobileControls (DASH
 src/mobile/fullscreen.ts  Fullscreen API helpers (request/exit/toggle/change, landscape lock attempt)
 tests/                    Vitest suites (10 files, 84 tests)
 scripts/qa.mjs            Playwright smoke test + screenshots into docs/qa/
+scripts/build-sw.mjs      post-build generator for dist/sw.js (precache list + content-hash cache version)
 docs/qa/                  45 generated QA screenshots (README embeds title-high.png)
 public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root by Vite)
+public/manifest.json      PWA manifest (standalone, landscape, sky theme, 192/512 any + 512 maskable PNG icons)
+public/favicon.ico        rendered capsule-ball favicon (16/32/48 PNG entries) + public/icons/*.png (16/32, 180 apple-touch, 192/512 any, 512 maskable)
 .github/workflows/pages.yml  GitHub Pages build + deploy workflow
 ```
 
@@ -195,6 +198,13 @@ public/og-image.jpg       1200x630 JPEG link-preview card (copied to dist root b
 - Mobile: dynamic virtual joystick on the left half (pointer events, dead zone 0.14), DASH button with cooldown ring, pause button, `?touch=1|0` overrides, portrait rotate gate when touch mode is active. Touch devices get a "Play fullscreen?" prompt on the title (GO FULLSCREEN / NOT NOW; "NOT NOW" is stored in `hamster-ball-fullscreen-ask`); FULLSCREEN / EXIT FULLSCREEN buttons live on the title and pause menus wherever the Fullscreen API is available. During fullscreen play the cursor hides when the pointer rests for 1.5 s (CSS class `cursor-idle` on `<html>`); pointer move/press/wheel resets the idle timer and shows it again. Entering fullscreen also attempts `screen.orientation.lock('landscape')` (ignored if unsupported) and re-runs the size and rotate-gate update.
 - Accessibility: distinct icon shapes (star/circle/triangle/square) for colour-blind players, high-contrast ink outlines, focus-visible outlines, `prefers-reduced-motion` disables shake/confetti/idle motion and CSS animations.
 
+## PWA and icons
+
+- **Icons** are rendered from the game's own `HamsterBallModel` (Nibbles in the gacha capsule, high quality, 3/4 front view) on the sky `#BFE3F2` badge with a 6% ink outline and rounded 22% corners. `public/icons/apple-touch-icon.png` (180) is opaque full-bleed sky (iOS applies its own mask); `icon-maskable-512.png` is full-bleed sky with the ball inside the 80% safe zone. `favicon.ico` packs 16/32/48 PNG entries.
+- **Manifest** (`public/manifest.json`, `.json` so static hosts serve `application/json` reliably): name/short_name `Hamster Ball`, `display: standalone`, `orientation: landscape`, relative `id`/`start_url`/`scope` `./` so it works under the GitHub Pages subpath, `background_color` paper `#FFF3E0`, `theme_color` sky `#BFE3F2`, icons 192/512 `any` + 512 `maskable`. `index.html` also sets favicon links, apple-touch-icon, manifest link, `mobile-web-app-capable`, `apple-mobile-web-app-*` tags.
+- **Service worker** (`scripts/build-sw.mjs`): precaches every file in `dist/` plus `./` using relative URLs, cache name `hamster-ball-<sha256 of precached files>`. Install calls `skipWaiting`, activate deletes old `hamster-ball-*` caches and calls `clients.claim`, fetch serves same-origin scope GETs cache-first (navigations map to cached `index.html`). Cache lookups use URL strings rather than `Request` objects because static hosts can send `Vary: Origin`, which would reject a browser Request even when the URL is cached.
+- Registered in `src/main.ts` only in production builds (`import.meta.env.PROD`), on window load; registration failures are ignored. No in-game install button / `beforeinstallprompt` handling; browsers expose their own install UI.
+
 ## Debug hooks
 
 Installed on `window.__hamsterBall` when `import.meta.env.DEV` or `?qa=1`:
@@ -215,8 +225,8 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 ## Tests and QA
 
 - Vitest (84 tests, 10 files, node environment, no DOM) — adds `gamepad.test.ts` (deadzone, radial clamp, axis inversion, D-pad, edge detection, RT analog threshold, A confirm, B back, Start edge) and `adaptive-resolution.test.ts` (steady 60 Hz holds full resolution, jitter spikes ignored, stalls ignored, sustained slow frames downscale to the 0.6 floor, healthy frames recover to 1.0, hysteresis band does not oscillate) to the suites below: physics (accel to top speed, rolling stop, slip decay, dash timing/cooldown/direction, stun, camera-relative input), collisions (impulse/momentum/restitution, de-overlap, lastTouch, dash multiplier, heavy stun), scoring (credit window inclusive/exclusive, self-fall, hazard credit, invulnerability, simultaneous KO determinism), match flow (countdown, exact 3600-tick rounds, frozen scoring, standings ordering, rotation, winner/draw, respawn delay/spot/invulnerability), stages (contract shape, registry fallback, floor/edge consistency, spawn constraints, all three hazard machines, `isDangerous` consistency, sweeper solidity), AI (input interface, lane escape, HARD self-KO and hazard-cell budgets over 6 rounds), audio (song validation/compilation, SFX builders), determinism (same seed + inputs, bot-driven rounds and full match).
-- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (Open Graph meta tags + og-image.jpg served, title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` fullscreen prompt + NOT NOW persistence + FULLSCREEN/EXIT toggle with a stubbed Fullscreen API, joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), canvas pixel-variance checks; saves 45 screenshots to `docs/qa/`.
-- Last QA run: 173/173 checks passed, 45 screenshots, zero console errors, zero non-local requests.
+- `scripts/qa.mjs`: starts `vite preview`, fails on any console error, page error, failed request or non-localhost request, runs desktop flows at high and low quality (Open Graph meta tags + og-image.jpg served, title, difficulty/mute/fps persistence, title theme unlock + note scheduling, FPS counter toggle via button and F key, stage intro visible for 2+ s without input + skip, countdown, HUD, keyboard movement/dash, pause, help, round results, match results, TITLE, REMATCH), per-stage pages at high and low (hazard KO with last-toucher credit + respawn with invulnerability + ring-out via debug hooks), mobile preview (`?touch=1` fullscreen prompt + NOT NOW persistence + FULLSCREEN/EXIT toggle with a stubbed Fullscreen API, joystick/dash/pause, portrait rotate gate, `?touch=0`), a gamepad section with a stubbed `navigator.getGamepads()` (title menu navigation with D-pad + A confirm + B closing help, difficulty cycle, mute toggling, pause-menu navigation with A on RESUME and B to resume, Start skip/pause/resume, stick movement, RT dash), a PWA section (favicon links and metadata, manifest fields and icons, PNG dimensions and multi-size ICO, service worker activation/control/precache, Chromium installability errors = 0, offline reload booting the title screen from cache), canvas pixel-variance checks; saves 45 screenshots to `docs/qa/`.
+- Last QA run: 192/192 checks passed, 45 screenshots, zero console errors, zero non-local requests.
 
 ## Decisions recorded
 
@@ -235,7 +245,8 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - **Counter Push rams launch inward.** The visual punch and the shove point the same way: rams sweep inward and balls launch inward at 37 m/s, just above the ram face's ~33 m/s (10 m stroke in 0.3 s) so the ball clears the face. The launch carries a ball ~36 m across the 30 m counter, so a lane hit rings out off the opposite rim, and 37 m/s keeps hit → KO at 1.2–1.8 s, inside the 3 s credit window.
 - **Cursor auto-hide is fullscreen-only and driven by the render loop.** `Game.updateCursorIdle` toggles `html.cursor-idle` (`cursor: none !important` on the document subtree) only while fullscreen, `screen === 'playing'`, not paused and help is closed, after 1.5 s without pointer move/press/wheel. Pause/help/menus/results and windowed play always show the cursor.
 - **Gamepad support via polling + a pure mapping function.** `mapGamepad` is a pure function tested in Node; `GamepadSource` polls `navigator.getGamepads()` once per frame (standard mapping, 0.16 dead zone, radial scaling, edge-detected buttons). Dash presses share the 0.12 s `PlayerController` buffer. Menu navigation highlights real DOM buttons (`.pad-focus`) and confirms with `button.click()`, so gamepad and mouse/keyboard share one path. No sim changes were needed.
-- **Static hosting on GitHub Pages.** `base: './'` keeps asset URLs relative; the included workflow runs typecheck, tests and build, then deploys `dist/`. A data-URI SVG favicon avoids a `/favicon.ico` 404.
+- **Static hosting on GitHub Pages.** `base: './'` keeps asset URLs relative; the included workflow runs typecheck, tests and build, then deploys `dist/`. Rendered favicon/PWA icon files live in `public/` and are referenced with relative URLs (`./favicon.ico`, `./icons/...`, `./manifest.json`) so they resolve under the project subpath.
+- **Snapshot favicon + installable PWA.** Favicon and app icons are renders of the in-game capsule ball (Nibbles) on the sky badge (chosen from four preview options). `manifest.json` plus the build-generated `sw.js` precache make the game installable (standalone, landscape) and playable offline after the first load; the worker is registered in production only and matches cache entries by URL string to sidestep `Vary: Origin`. QA checks the manifest, icon dimensions/ICO, service worker activation, zero Chromium installability errors, and an offline reload.
 - **Link previews via absolute Open Graph tags.** `index.html` hardcodes the canonical GitHub Pages URL (`https://edisoncks.github.io/hamster-ball/`) for `og:url`/`og:image`/`twitter:image` and points at `public/og-image.jpg` (1200×630 JPEG, ~100 KB) so WhatsApp and other chat apps render a card; refresh that JPEG from the title screen whenever the look changes. Update those URLs if the site moves to another host.
 
 ## Known limitations
@@ -248,3 +259,4 @@ URL options: `?stage=<id>`, `?seed=<n>` (or any string, hashed), `?quality=low|h
 - On Sunflower Spin's scripts, hard bots get caught by the sweeping arms roughly 8–9 times per bot-round (arms cross the whole disc); static hazards (crush zones, ram lanes) are avoided to under ~1.1% of alive ticks.
 - During invulnerability a ball is clamped to the floor footprint with its velocity zeroed at the rim, rather than bouncing off.
 - Gamepad support is covered by pure unit tests and a QA run against a stubbed `navigator.getGamepads()`; it was not verified with a physical controller. Standard-mapping pads (Xbox/PlayStation/Switch Pro style) are assumed; `A` is button index 0 and `RT` index 7. Gamepad input alone does not grant browser user activation, so the first audio unlock may require a key press or tap.
+- PWA installability is verified by Chromium's installability audit, service-worker/offline QA checks and an ad-hoc mounted-subpath check; the app was not installed on a physical device or added to an iOS home screen. There is no in-game install button (installation uses the browser's own install / Add to Home Screen UI). Offline play requires one complete online load first. Service worker caching is skipped in `npm run dev` (production build only).

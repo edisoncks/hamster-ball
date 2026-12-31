@@ -2,7 +2,7 @@
 
 A cosy, toy-box 3D sumo arena brawler for the browser. One human hamster in a rolling ball takes on three AI hamsters. Push rivals off the stage or into a hazard to score. Rounds last 60 seconds. Six rounds, three stages, one winner.
 
-Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. The game loads no image files or audio files and makes no network requests at runtime (the only image in the bundle is the social preview card in `public/`).
+Everything you see is procedural geometry and canvas-painted floor patterns. Everything you hear is synthesized at runtime with the Web Audio API. The game loads no image or audio files at runtime (the bundle contains only the rendered favicon/PWA icons and the social preview card in `public/`). It is installable as a PWA and plays offline after the first load.
 
 ![Hamster Ball title screen](docs/qa/title-high.png)
 
@@ -11,9 +11,9 @@ Everything you see is procedural geometry and canvas-painted floor patterns. Eve
 ```bash
 npm install        # exact install from the pinned lockfile
 npm run dev        # local dev server
-npm run build      # typecheck + production build into dist/
+npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (77 tests)
+npm test           # Vitest unit tests (84 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -72,12 +72,18 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 70 unit tests (Vitest, no browser needed)
-npm run build       # typecheck + production bundle
+npm test            # 84 unit tests (Vitest, no browser needed)
+npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```
 
 Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
+
+## Install as an app (PWA)
+
+The built game ships a web app manifest (`public/manifest.json`), rendered capsule-ball icons, and a build-generated service worker (`dist/sw.js`). On desktop Chrome/Edge and on Android, use the browser's **Install app** action (address bar icon or menu). On iPhone/iPad Safari, use **Share → Add to Home Screen**. The installed app runs in a standalone landscape window, and after the first complete load it boots offline from the service-worker precache. A new deploy refreshes the cache on the next load.
+
+The favicon and app icons are rendered from the game's own 3D hamster ball (Nibbles in the gacha capsule) on a sky-blue badge with an ink outline.
 
 ## Deploying to GitHub Pages
 
@@ -87,7 +93,7 @@ A workflow is included at `.github/workflows/pages.yml`. To publish:
 
 1. Push the repository to GitHub (the default branch is `main`).
 2. In the repository settings, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** (or let the workflow's `configure-pages` step enable it).
-3. Every push to `main` (or a manual `workflow_dispatch`) runs typecheck, unit tests, build, and deploys `dist/`.
+3. Every push to `main` (or a manual `workflow_dispatch`) runs typecheck, unit tests, build (including `sw.js`), and deploys `dist/`.
 
 The game needs no server, no environment variables and makes no external requests. `?qa=1` debug hooks are inert unless that query parameter is present.
 

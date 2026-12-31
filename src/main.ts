@@ -45,4 +45,16 @@ function boot(): void {
   game.start();
 }
 
+function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  const register = (): void => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Offline play is optional; the game still runs without the worker.
+    });
+  };
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register);
+}
+
 boot();
+registerServiceWorker();
