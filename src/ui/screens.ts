@@ -6,7 +6,7 @@ import type { InstallPlatform } from '../mobile/install';
 import type { QualityLevel } from '../core/visual-quality';
 import { formatVersion } from '../core/version';
 import { PALETTE } from '../rendering/palette';
-import { nativeLanguageName, t, type LanguagePreference, type Locale } from '../i18n';
+import { hamsterName, nativeLanguageName, t, type LanguagePreference, type Locale } from '../i18n';
 import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
 
 export type HazardKind = 'pin' | 'ram' | 'sun';
@@ -138,7 +138,10 @@ export class Screens {
     this.titleScreen = el('div', 'screen title-screen');
     const hero = el('div', 'title-hero');
     const h1 = el('h1', 'game-title');
-    h1.innerHTML = '<span class="title-a">HAMSTER</span> <span class="title-b">BALL</span>';
+    h1.appendChild(el('span', 'title-a', t('title.nameA')));
+    // Latin titles separate words with a space; Chinese characters sit side by side.
+    if (this.languageLocale !== 'zh') h1.appendChild(document.createTextNode(' '));
+    h1.appendChild(el('span', 'title-b', t('title.nameB')));
     hero.appendChild(h1);
     hero.appendChild(el('p', 'tagline', t('title.tagline')));
     this.titleScreen.appendChild(hero);
@@ -528,10 +531,10 @@ export class Screens {
     this.installHelpOverlay.hidden = true;
     this.installHelpOverlay.setAttribute('role', 'dialog');
     this.installHelpOverlay.setAttribute('aria-modal', 'true');
-    this.installHelpOverlay.setAttribute('aria-label', t('install.title'));
+    this.installHelpOverlay.setAttribute('aria-label', t('install.title', { name: t('app.name') }));
     const installPanel = el('div', 'panel install-panel');
-    installPanel.appendChild(el('h2', '', t('install.title')));
-    installPanel.appendChild(el('p', 'fullscreen-tip', t('install.tip')));
+    installPanel.appendChild(el('h2', '', t('install.title', { name: t('app.name') })));
+    installPanel.appendChild(el('p', 'fullscreen-tip', t('install.tip', { name: t('app.name') })));
     this.installSteps = el('ol', 'install-steps');
     installPanel.appendChild(this.installSteps);
     this.installNote = el('p', 'install-note');
@@ -759,10 +762,11 @@ export class Screens {
 
   showInstallHelp(platform: InstallPlatform): void {
     clearNode(this.installSteps);
+    const appName = t('app.name');
     const steps =
       platform === 'ios'
-        ? [t('install.ios.step1'), t('install.ios.step2'), t('install.ios.step3')]
-        : [t('install.android.step1'), t('install.android.step2'), t('install.android.step3')];
+        ? [t('install.ios.step1'), t('install.ios.step2'), t('install.ios.step3', { name: appName })]
+        : [t('install.android.step1'), t('install.android.step2'), t('install.android.step3', { name: appName })];
     for (let i = 0; i < steps.length; i++) {
       const li = el('li', '');
       li.appendChild(el('span', 'step-num', String(i + 1)));
@@ -860,7 +864,7 @@ export class Screens {
       r.appendChild(el('span', 'col-rank', String(i + 1)));
       const nameWrap = el('span', 'col-name');
       nameWrap.appendChild(shapeSvg(row.shape as BallShape, row.color, 26));
-      nameWrap.appendChild(el('span', 'result-name', row.name));
+      nameWrap.appendChild(el('span', 'result-name', hamsterName(row.ballId)));
       r.appendChild(nameWrap);
       r.appendChild(el('span', `col-round${primary === 'round' ? ' strong' : ''}`, `+${row.roundScore}`));
       r.appendChild(el('span', `col-total${primary === 'total' ? ' strong' : ''}`, String(row.score)));
@@ -905,7 +909,7 @@ export class Screens {
     const banner = el('div', `winner-banner${winnerRow ? '' : ' draw'}`);
     if (winnerRow) {
       banner.appendChild(shapeSvg(winnerRow.shape as BallShape, winnerRow.color, 46));
-      banner.appendChild(el('span', 'winner-name', t('results.winner', { name: winnerRow.name })));
+      banner.appendChild(el('span', 'winner-name', t('results.winner', { name: hamsterName(winnerRow.ballId) })));
     } else {
       banner.appendChild(el('span', 'winner-name', t('results.draw')));
     }

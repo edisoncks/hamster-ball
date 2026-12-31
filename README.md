@@ -13,7 +13,7 @@ npm ci             # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (119 tests)
+npm test           # Vitest unit tests (120 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -52,7 +52,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 ## UI and options
 
 - Title: **START MATCH**, **HELP**, **OPTIONS**, plus a globe language button in the top-right corner. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) keeps the original single-column rows and splits them across two fixed pages with `← Page name →` arrows: **Gameplay** (Difficulty EASY / NORMAL / HARD and Language) and **Display & Audio** (Quality HIGH / LOW, Sound ON / OFF and Show FPS ON / OFF). No scrolling is needed even on small landscape screens. FULLSCREEN (when supported), INSTALL APP (when installable) and DONE stay below both pages, followed by the `v<version> · <build>` line. Quality changes apply live and persist; see Rendering and performance below. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it. The small badge in the bottom-right of the title screen shows the same version label.
-- **Language** — English and Simplified Chinese are included. A fresh profile starts on **Auto**: it uses the first supported language in the browser's language list (`zh-*` → 简体中文, `en-*` → English) and falls back to English for unsupported locales. The title globe button opens the language picker directly, so players who cannot read the English menu can switch without finding OPTIONS first; the Options → Gameplay → Language row opens the same picker. Choosing English, 简体中文 or Auto applies live without reloading, updates the title/Options/HUD/stage text and `document.documentElement.lang`, and persists in `localStorage` under `hamster-ball-lang`; explicit choices stop following the device until Auto is chosen again.
+- **Language** — English and Simplified Chinese are included. A fresh profile starts on **Auto**: it uses the first supported language in the browser's language list (`zh-*` → 简体中文, `en-*` → English) and falls back to English for unsupported locales. The title globe button opens the language picker directly, so players who cannot read the English menu can switch without finding OPTIONS first; the Options → Gameplay → Language row opens the same picker. Choosing English, 简体中文 or Auto applies live without reloading, updates the title (仓鼠球 in Chinese, two-tone characters without an English wordmark), the four hamster names (啃啃 / 饼干 / 团子 / 花生), the tagline, Options/HUD/stage text, the browser tab title and `document.documentElement.lang`, and persists in `localStorage` under `hamster-ball-lang`; explicit choices stop following the device until Auto is chosen again.
 - URL options:
   - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`). Round 1 starts there, then the match continues through the selected arena pool.
   - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
@@ -80,7 +80,7 @@ The **Quality** segments in OPTIONS → **Display & Audio** (or `?quality=high|l
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 119 unit tests (Vitest, no browser needed)
+npm test            # 120 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 node scripts/qa.mjs --only=language,desktop-high   # run selected QA flows only
@@ -107,11 +107,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.3.1`):
+2. Bump the version and lockfile without tagging yet (current release: `1.4.0`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.3.1` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.4.0` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.3.1 -m "Hamster Ball v1.3.1"`
+   `git tag -a v1.4.0 -m "Hamster Ball v1.4.0"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.

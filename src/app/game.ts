@@ -42,6 +42,7 @@ import {
 import { InstallManager } from '../mobile/install';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
 import {
+  hamsterName,
   loadStoredLanguage,
   resolveLanguageState,
   resolveLocale,
@@ -1517,7 +1518,7 @@ export class Game {
           this.models[ev.ballId].flashKO();
           if (ev.by !== null) {
             const scorer = ROSTER[ev.by];
-            this.hud.toast(t('toast.ko', { name: scorer.name }), scorer.color);
+            this.hud.toast(t('toast.ko', { name: hamsterName(ev.by) }), scorer.color);
           }
           const v = this.viewBalls[ev.ballId];
           v.px = ball.x;

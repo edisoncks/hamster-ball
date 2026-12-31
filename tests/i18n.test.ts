@@ -4,6 +4,7 @@ import {
   LOCALE_TAGS,
   formatMessage,
   getLocale,
+  hamsterName,
   loadStoredLanguage,
   nativeLanguageName,
   parseLanguageOverride,
@@ -145,5 +146,21 @@ describe('catalogs and interpolation', () => {
     expect(LOCALE_TAGS.en).toBe('en');
     expect(nativeLanguageName('en')).toBe('English');
     expect(nativeLanguageName('zh')).toBe('简体中文');
+  });
+
+  it('localizes the game name, title parts and hamster names', () => {
+    expect(translate('en', 'app.name')).toBe('Hamster Ball');
+    expect(translate('zh', 'app.name')).toBe('仓鼠球');
+    expect(translate('en', 'title.nameA')).toBe('HAMSTER');
+    expect(translate('en', 'title.nameB')).toBe('BALL');
+    expect(translate('zh', 'title.nameA') + translate('zh', 'title.nameB')).toBe('仓鼠球');
+    expect(translate('en', 'title.tagline')).toBe('A cosy rolling sumo brawl for four hamsters');
+    expect(translate('zh', 'title.tagline')).toBe('四只仓鼠的温馨相扑大乱斗');
+    setLocale('en');
+    expect([0, 1, 2, 3].map(hamsterName)).toEqual(['Nibbles', 'Biscuit', 'Mochi', 'Peanut']);
+    setLocale('zh');
+    expect([0, 1, 2, 3].map(hamsterName)).toEqual(['啃啃', '饼干', '团子', '花生']);
+    expect(t('toast.ko', { name: hamsterName(1) })).toBe('+1 饼干！');
+    expect(t('install.title', { name: t('app.name') })).toBe('安装仓鼠球');
   });
 });

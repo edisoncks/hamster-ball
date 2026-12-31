@@ -3,12 +3,20 @@
  * for every other locale: `zh.ts` is typed against `MessageKey`.
  */
 export const en = {
-  'title.tagline': 'A cosy rolling sumo brawl for one hamster and three rivals',
+  'app.name': 'Hamster Ball',
+  'title.nameA': 'HAMSTER',
+  'title.nameB': 'BALL',
+  'title.tagline': 'A cosy rolling sumo brawl for four hamsters',
   'title.start': 'START MATCH',
   'title.help': 'HELP',
   'title.options': 'OPTIONS',
   'title.versionAria': 'Version {version}',
   'title.languageAria': 'Language: {language}',
+
+  'hamster.nibbles': 'Nibbles',
+  'hamster.biscuit': 'Biscuit',
+  'hamster.mochi': 'Mochi',
+  'hamster.peanut': 'Peanut',
 
   'legend.moveKey': 'WASD / Arrows',
   'legend.move': 'Move',
@@ -125,14 +133,14 @@ export const en = {
   'options.install': 'INSTALL APP',
   'options.done': 'DONE',
 
-  'install.title': 'Install Hamster Ball',
-  'install.tip': 'Add Hamster Ball to your home screen and play in its own window.',
+  'install.title': 'Install {name}',
+  'install.tip': 'Add {name} to your home screen and play in its own window.',
   'install.ios.step1': 'Tap the Share button.',
   'install.ios.step2': 'Scroll down and tap Add to Home Screen.',
-  'install.ios.step3': 'Tap Add to put Hamster Ball on your home screen.',
+  'install.ios.step3': 'Tap Add to put {name} on your home screen.',
   'install.android.step1': 'Open the browser menu (⋮).',
   'install.android.step2': 'Tap Install app or Add to Home screen.',
-  'install.android.step3': 'Confirm to add Hamster Ball to your home screen.',
+  'install.android.step3': 'Confirm to add {name} to your home screen.',
   'install.noteAndroid': 'On Android: open the browser menu and choose Install app or Add to Home screen.',
   'install.noteIos': 'On iPhone / iPad: tap Share, then Add to Home Screen.',
   'install.gotIt': 'GOT IT',
@@ -158,7 +166,7 @@ export const en = {
   'mobile.pauseAria': 'Pause',
 
   'rotate.title': 'Rotate your device',
-  'rotate.body': 'Hamster Ball is played in landscape. Turn your phone sideways to roll.',
+  'rotate.body': '{name} is played in landscape. Turn your phone sideways to roll.',
 
   'stage.pantryPress.name': 'Pantry Press',
   'stage.pantryPress.blurb': 'A chopping-block table with a mean streak.',

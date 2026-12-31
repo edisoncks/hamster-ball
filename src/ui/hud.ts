@@ -1,6 +1,6 @@
 import { ROSTER } from '../core/roster';
 import { BALL } from '../core/config';
-import { t } from '../i18n';
+import { hamsterName, t } from '../i18n';
 import { clearNode, el, shapeSvg } from './dom';
 
 export interface HudState {
@@ -18,6 +18,8 @@ export interface HudState {
 
 interface CardRefs {
   root: HTMLElement;
+  name: HTMLElement;
+  ballId: number;
   total: HTMLElement;
   round: HTMLElement;
   iconWrap: HTMLElement;
@@ -103,7 +105,7 @@ export class Hud {
       card.appendChild(iconWrap);
 
       const info = el('div', 'card-info');
-      const name = el('div', 'card-name', profile.name);
+      const name = el('div', 'card-name', hamsterName(profile.id));
       const scoreLine = el('div', 'card-scores');
       const total = el('span', 'card-total', '0');
       const round = el('span', 'card-round', '+0');
@@ -115,7 +117,7 @@ export class Hud {
 
       const firstTwo = profile.id < 2;
       (firstTwo ? leftGroup : rightGroup).appendChild(card);
-      this.cards.push({ root: card, total, round, iconWrap, lastTotal: -1, lastRound: -1 });
+      this.cards.push({ root: card, name, ballId: profile.id, total, round, iconWrap, lastTotal: -1, lastRound: -1 });
     }
 
     this.toastArea = el('div', 'toast-area');
@@ -131,7 +133,10 @@ export class Hud {
   refreshLanguage(): void {
     this.timerEl.setAttribute('aria-label', t('hud.timerAria'));
     this.hintEl.textContent = t('hud.hint');
-    for (const card of this.cards) card.iconWrap.title = t('hud.dashCooldown');
+    for (const card of this.cards) {
+      card.name.textContent = hamsterName(card.ballId);
+      card.iconWrap.title = t('hud.dashCooldown');
+    }
     this.roundText = '';
   }
 

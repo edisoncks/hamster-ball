@@ -17,11 +17,12 @@ export function getLocale(): Locale {
   return activeLocale;
 }
 
-/** Set the active locale and keep the document language attribute in sync. */
+/** Set the active locale and keep the document language attribute and tab title in sync. */
 export function setLocale(locale: Locale): void {
   activeLocale = locale === 'zh' ? 'zh' : 'en';
   if (typeof document !== 'undefined') {
     document.documentElement.lang = LOCALE_TAGS[activeLocale];
+    document.title = translate(activeLocale, 'app.name');
   }
 }
 
@@ -41,6 +42,18 @@ export function translate(locale: Locale, key: MessageKey, params?: MessageParam
 
 export function t(key: MessageKey, params?: MessageParams): string {
   return translate(activeLocale, key, params);
+}
+
+const HAMSTER_NAME_KEYS = [
+  'hamster.nibbles',
+  'hamster.biscuit',
+  'hamster.mochi',
+  'hamster.peanut',
+] as const;
+
+/** Localized display name for a roster id (0 Nibbles … 3 Peanut). */
+export function hamsterName(ballId: number): string {
+  return t(HAMSTER_NAME_KEYS[ballId] ?? HAMSTER_NAME_KEYS[0]);
 }
 
 export function nativeLanguageName(locale: Locale): string {

@@ -5,6 +5,7 @@ export type Personality = 'player' | 'aggressive' | 'cautious' | 'opportunist';
 
 export interface BallProfile {
   id: number;
+  /** Stable English identifier for snapshots, telemetry and tests; UI text uses i18n `hamsterName(id)`. */
   name: string;
   color: string;
   colorLight: string;

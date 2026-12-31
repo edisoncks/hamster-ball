@@ -276,6 +276,12 @@ async function desktopRun(browser, quality, full) {
   // title
   const titleText = await page.textContent('.game-title');
   check(titleText && titleText.includes('HAMSTER') && titleText.includes('BALL'), 'title shows the game name');
+  const enTagline = ((await page.locator('.tagline').textContent()) ?? '').trim();
+  const enTabTitle = await page.title();
+  check(
+    enTabTitle === 'Hamster Ball' && enTagline === 'A cosy rolling sumo brawl for four hamsters',
+    `English tab title and four-hamster tagline are shown (${enTabTitle} · ${enTagline})`,
+  );
   let v = await canvasVariance(page);
   check(v.variance > 25 && v.mean > 20, `title canvas is not blank (mean ${v.mean.toFixed(0)}, var ${v.variance.toFixed(0)})`);
   await shot(page, `title-${quality}.png`);
@@ -1827,6 +1833,14 @@ async function languageRun(browser) {
       ((await page.textContent('.title-lang-btn')) ?? '').trim() === '简体中文',
     'title menu, tagline and globe button are localized after switching to Chinese',
   );
+  const zhTitleText = ((await page.locator('.game-title').textContent()) ?? '').replace(/\s+/g, '');
+  const zhTitleA = ((await page.textContent('.game-title .title-a')) ?? '').trim();
+  const zhTabTitle = await page.title();
+  check(
+    zhTitleText === '仓鼠球' && zhTitleA === '仓鼠' && zhTabTitle === '仓鼠球',
+    `Chinese title shows 仓鼠球 only and the tab title matches (${zhTitleText} · ${zhTabTitle})`,
+  );
+  await shot(page, 'title-zh.png');
 
   // globe button on the title opens the picker directly, without entering Options
   await page.locator('.title-lang-btn').click();
@@ -1953,6 +1967,21 @@ async function languageRun(browser) {
     !resumedZh.paused && resumedZh.tick > pausedZh.tick,
     'match resumes cleanly after the live language switch',
   );
+  const zhCardNames = (await page.locator('.hud .card-name').allTextContents()).map((s) => s.trim()).join(',');
+  check(zhCardNames === '啃啃,饼干,团子,花生', `HUD score cards use localized hamster names (${zhCardNames})`);
+  await shot(page, 'gameplay-zh.png');
+  await page.evaluate(() => window.__hamsterBall.setTime(0.05));
+  await waitScreen(page, 'roundResults', 6000);
+  await page.waitForTimeout(250);
+  const zhResultNames = (await page.locator('.round-results .result-name').allTextContents()).map((s) => s.trim());
+  const zhResultHeader = ((await page.locator('.round-results .result-row.header .col-name').textContent()) ?? '').trim();
+  const zhResultSet = [...zhResultNames].sort().join(',');
+  const expectedZhSet = ['啃啃', '饼干', '团子', '花生'].sort().join(',');
+  check(
+    zhResultHeader === '仓鼠' && zhResultSet === expectedZhSet,
+    `round results use localized hamster names and header (${zhResultHeader}: ${zhResultNames.join(',')})`,
+  );
+  await shot(page, 'round-results-zh.png');
   await context.close();
 
   // Device locale zh-CN on a fresh profile resolves Auto to Chinese.

@@ -2,12 +2,20 @@ import type { MessageCatalog } from './en';
 
 /** Simplified Chinese catalog, typed against every English message key. */
 export const zh: MessageCatalog = {
-  'title.tagline': '一只仓鼠和三只对手的温馨相扑大乱斗',
+  'app.name': '仓鼠球',
+  'title.nameA': '仓鼠',
+  'title.nameB': '球',
+  'title.tagline': '四只仓鼠的温馨相扑大乱斗',
   'title.start': '开始比赛',
   'title.help': '帮助',
   'title.options': '选项',
   'title.versionAria': '版本 {version}',
   'title.languageAria': '语言：{language}',
+
+  'hamster.nibbles': '啃啃',
+  'hamster.biscuit': '饼干',
+  'hamster.mochi': '团子',
+  'hamster.peanut': '花生',
 
   'legend.moveKey': 'WASD / 方向键',
   'legend.move': '移动',
@@ -124,14 +132,14 @@ export const zh: MessageCatalog = {
   'options.install': '安装应用',
   'options.done': '完成',
 
-  'install.title': '安装 Hamster Ball',
-  'install.tip': '将 Hamster Ball 添加到主屏幕，在独立窗口中游玩。',
+  'install.title': '安装{name}',
+  'install.tip': '将{name}添加到主屏幕，在独立窗口中游玩。',
   'install.ios.step1': '点击“分享”按钮。',
   'install.ios.step2': '向下滚动并点击“添加到主屏幕”。',
-  'install.ios.step3': '点击“添加”，将 Hamster Ball 放到主屏幕。',
+  'install.ios.step3': '点击“添加”，将{name}放到主屏幕。',
   'install.android.step1': '打开浏览器菜单（⋮）。',
   'install.android.step2': '点击“安装应用”或“添加到主屏幕”。',
-  'install.android.step3': '确认将 Hamster Ball 添加到主屏幕。',
+  'install.android.step3': '确认将{name}添加到主屏幕。',
   'install.noteAndroid': '在 Android 上：打开浏览器菜单，选择“安装应用”或“添加到主屏幕”。',
   'install.noteIos': '在 iPhone / iPad 上：点击“分享”，然后选择“添加到主屏幕”。',
   'install.gotIt': '知道了',
@@ -157,7 +165,7 @@ export const zh: MessageCatalog = {
   'mobile.pauseAria': '暂停',
 
   'rotate.title': '请旋转设备',
-  'rotate.body': 'Hamster Ball 需要横屏游玩。请把手机横过来转动。',
+  'rotate.body': '{name}需要横屏游玩。请把手机横过来转动。',
 
   'stage.pantryPress.name': '储藏室压机',
   'stage.pantryPress.blurb': '一张带着坏脾气的砧板餐桌。',
