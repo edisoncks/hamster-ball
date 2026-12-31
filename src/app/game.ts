@@ -306,8 +306,8 @@ export class Game {
         this.closeInstallHelp();
       },
       onHelp: () => this.toggleHelp(),
-      onMute: () => this.toggleMute(),
-      onFps: () => this.toggleFps(),
+      onSoundSelect: (on: boolean) => this.setSoundOn(on),
+      onFpsSelect: (on: boolean) => this.setFpsOn(on),
       onFullscreen: () => {
         void this.handleFullscreenButton();
       },
@@ -515,11 +515,20 @@ export class Game {
     this.audio.unlock();
   }
 
-  private toggleMute(): void {
+  private setSoundOn(on: boolean): void {
     this.audio.unlock();
-    const muted = this.audio.toggleMute();
-    this.screens.setMuted(muted);
-    if (!muted) this.audio.click();
+    const wantMuted = !on;
+    if (this.audio.muted !== wantMuted) {
+      const muted = this.audio.toggleMute();
+      this.screens.setMuted(muted);
+      if (!muted) this.audio.click();
+    } else if (on) {
+      this.audio.click();
+    }
+  }
+
+  private toggleMute(): void {
+    this.setSoundOn(this.audio.muted);
   }
 
   // --- cursor auto-hide -------------------------------------------------------------------------
@@ -584,21 +593,27 @@ export class Game {
     this.rotateGate.update(this.opts.touchMode);
   }
 
-  private toggleFps(): void {
+  private setFpsOn(on: boolean): void {
     this.audio.unlock();
-    this.showFps = !this.showFps;
-    try {
-      localStorage.setItem(STORAGE_KEYS.fps, this.showFps ? '1' : '0');
-    } catch {
-      /* storage may be unavailable */
-    }
-    this.screens.setFpsLabel(this.showFps);
-    this.fpsEl.hidden = !this.showFps;
-    if (this.showFps) {
-      this.fpsTextTimer = 0;
-      this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+    if (this.showFps !== on) {
+      this.showFps = on;
+      try {
+        localStorage.setItem(STORAGE_KEYS.fps, this.showFps ? '1' : '0');
+      } catch {
+        /* storage may be unavailable */
+      }
+      this.screens.setFpsLabel(this.showFps);
+      this.fpsEl.hidden = !this.showFps;
+      if (this.showFps) {
+        this.fpsTextTimer = 0;
+        this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+      }
     }
     this.audio.click();
+  }
+
+  private toggleFps(): void {
+    this.setFpsOn(!this.showFps);
   }
 
   private openMatchSetup(): void {

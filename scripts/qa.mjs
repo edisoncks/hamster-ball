@@ -252,34 +252,56 @@ async function desktopRun(browser, quality, full) {
     'difficulty segment switches back to NORMAL',
   );
 
-  // mute toggle + persistence
+  // sound selector + persistence
   const muteBefore = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
-  const soundBtn = page.getByRole('button', { name: /^SOUND:/ });
-  check((await soundBtn.textContent()) === 'SOUND: ON', 'sound toggle starts at SOUND: ON');
-  await soundBtn.click();
+  const soundOn = page.locator('.options-overlay .seg-btn[data-sound="on"]');
+  const soundOff = page.locator('.options-overlay .seg-btn[data-sound="off"]');
+  check(
+    (await soundOn.getAttribute('aria-pressed')) === 'true' && (await soundOff.getAttribute('aria-pressed')) === 'false',
+    'Sound selector starts with ON active',
+  );
+  await soundOff.click();
   const muteAfter = await page.evaluate(() => localStorage.getItem('hamster-ball-mute'));
   check(
-    muteBefore !== muteAfter && (await soundBtn.textContent()) === 'SOUND: OFF',
-    `mute toggles and persists (${muteBefore} -> ${muteAfter})`,
+    muteBefore !== muteAfter &&
+      muteAfter === '1' &&
+      (await soundOff.getAttribute('aria-pressed')) === 'true' &&
+      (await soundOn.getAttribute('aria-pressed')) === 'false',
+    `Sound OFF selected and persisted (${muteBefore} -> ${muteAfter})`,
   );
-  await soundBtn.click();
-  check((await soundBtn.textContent()) === 'SOUND: ON', 'sound toggle turns back on');
+  await soundOn.click();
+  check(
+    (await soundOn.getAttribute('aria-pressed')) === 'true' &&
+      (await soundOff.getAttribute('aria-pressed')) === 'false' &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '0',
+    'Sound selector returns to ON',
+  );
 
-  // FPS counter toggle + persistence
-  const fpsBtn = page.getByRole('button', { name: /^SHOW FPS:/ });
-  check(!(await page.locator('.fps-counter').isVisible()), 'FPS counter hidden by default');
-  await fpsBtn.click();
+  // Show FPS selector + persistence
+  const fpsOn = page.locator('.options-overlay .seg-btn[data-fps="on"]');
+  const fpsOff = page.locator('.options-overlay .seg-btn[data-fps="off"]');
+  check(
+    !(await page.locator('.fps-counter').isVisible()) && (await fpsOff.getAttribute('aria-pressed')) === 'true',
+    'Show FPS selector starts with OFF active and counter hidden',
+  );
+  await fpsOn.click();
   await page.waitForTimeout(350);
-  check((await fpsBtn.textContent()) === 'SHOW FPS: ON', 'FPS button toggles on');
+  check(
+    (await fpsOn.getAttribute('aria-pressed')) === 'true' && (await fpsOff.getAttribute('aria-pressed')) === 'false',
+    'Show FPS selector switches to ON',
+  );
   const fpsText = ((await page.textContent('.fps-counter')) ?? '').trim();
   check(
     (await page.locator('.fps-counter').isVisible()) && /^\d+ FPS$/.test(fpsText),
     `FPS counter shows a value (${fpsText})`,
   );
   check((await page.evaluate(() => localStorage.getItem('hamster-ball-fps'))) === '1', 'FPS setting persisted');
-  await fpsBtn.click();
+  await fpsOff.click();
   await page.waitForTimeout(180);
-  check(!(await page.locator('.fps-counter').isVisible()), 'FPS button toggles off');
+  check(
+    !(await page.locator('.fps-counter').isVisible()) && (await fpsOff.getAttribute('aria-pressed')) === 'true',
+    'Show FPS selector switches to OFF',
+  );
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(220);
   check(await page.locator('.fps-counter').isVisible(), 'F key shows the FPS counter');
@@ -849,7 +871,7 @@ async function gamepadRun(browser) {
   await press(A);
   await page.waitForTimeout(200);
   check(await page.locator('.options-overlay').isVisible(), 'OPTIONS reopens from the title');
-  // visible buttons: EASY, NORMAL, HARD, HIGH, LOW, SOUND, SHOW FPS, FULLSCREEN, DONE
+  // visible buttons: EASY, NORMAL, HARD, HIGH, LOW, Sound ON/OFF, Show FPS ON/OFF, FULLSCREEN, DONE
   await press(D_RIGHT); // NORMAL
   check((await focusText()) === 'NORMAL', `d-pad highlights NORMAL difficulty (${await focusText()})`);
   await press(D_RIGHT); // HARD
@@ -886,17 +908,40 @@ async function gamepadRun(browser) {
     'A switches quality back to HIGH',
   );
   await press(D_RIGHT); // LOW
-  await press(D_RIGHT); // SOUND
-  check((await focusText()) === 'SOUND: ON', `d-pad reaches the sound toggle (${await focusText()})`);
+  await press(D_RIGHT); // Sound ON
+  const focusAttr = (name) => page.evaluate((a) => document.querySelector('.options-overlay .pad-focus')?.getAttribute(a) ?? null, name);
+  check((await focusText()) === 'ON' && (await focusAttr('data-sound')) === 'on', `d-pad reaches Sound ON (${await focusText()})`);
+  await press(D_RIGHT); // Sound OFF
+  check((await focusText()) === 'OFF' && (await focusAttr('data-sound')) === 'off', 'd-pad reaches Sound OFF');
   await press(A);
   check(
-    (await focusText()) === 'SOUND: OFF' && (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '1',
-    'A toggles sound off',
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '1' &&
+      (await page.getByRole('button', { name: 'Sound off' }).getAttribute('aria-pressed')) === 'true',
+    'A selects Sound OFF',
   );
+  await press(D_LEFT); // Sound ON
   await press(A);
-  check((await focusText()) === 'SOUND: ON', 'A toggles sound back on');
-  await press(D_RIGHT); // SHOW FPS
-  check((await focusText()) === 'SHOW FPS: OFF', `d-pad reaches the FPS toggle (${await focusText()})`);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-mute'))) === '0' &&
+      (await page.getByRole('button', { name: 'Sound on' }).getAttribute('aria-pressed')) === 'true',
+    'A selects Sound ON',
+  );
+  await press(D_RIGHT); // Sound OFF
+  await press(D_RIGHT); // Show FPS ON
+  check((await focusText()) === 'ON' && (await focusAttr('data-fps')) === 'on', `d-pad reaches Show FPS ON (${await focusText()})`);
+  await press(A);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-fps'))) === '1' &&
+      (await page.getByRole('button', { name: 'Show FPS on' }).getAttribute('aria-pressed')) === 'true',
+    'A selects Show FPS ON',
+  );
+  await press(D_RIGHT); // Show FPS OFF
+  await press(A);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-fps'))) === '0' &&
+      (await page.getByRole('button', { name: 'Show FPS off' }).getAttribute('aria-pressed')) === 'true',
+    'A selects Show FPS OFF',
+  );
   await press(D_RIGHT); // FULLSCREEN
   check((await focusText()) === 'FULLSCREEN', `d-pad reaches FULLSCREEN (${await focusText()})`);
   await press(D_RIGHT); // DONE (INSTALL APP hidden without event)
@@ -1179,9 +1224,9 @@ async function pwaRun(browser) {
     (await page.locator('.options-overlay').isVisible()) &&
       optionsText.includes('Difficulty') &&
       optionsText.includes('Quality') &&
-      optionsText.includes('SOUND') &&
-      optionsText.includes('SHOW FPS'),
-    'OPTIONS opens the panel with difficulty, quality, sound and FPS controls',
+      optionsText.includes('Sound') &&
+      optionsText.includes('Show FPS'),
+    'OPTIONS opens the panel with difficulty, quality, sound and FPS selectors',
   );
   const installBtn = page.locator('.options-overlay .btn.install');
   check(await installBtn.isHidden(), 'INSTALL APP stays hidden until the browser offers install');

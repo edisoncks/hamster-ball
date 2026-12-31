@@ -24,8 +24,8 @@ export interface ScreenCallbacks {
   onInstall(): void;
   onInstallHelpClose(): void;
   onHelp(): void;
-  onMute(): void;
-  onFps(): void;
+  onSoundSelect(on: boolean): void;
+  onFpsSelect(on: boolean): void;
   onFullscreen(): void;
   onFullscreenDismiss(): void;
   onResume(): void;
@@ -326,26 +326,48 @@ export class Screens {
     qualityRow.appendChild(qseg);
     optPanel.appendChild(qualityRow);
 
-    const optGrid = el('div', 'opt-grid');
-    const soundBtn = makeButton('SOUND: ON', 'btn');
-    this.muteBtns.push(soundBtn);
-    soundBtn.addEventListener('click', () => cb.onMute());
-    const fpsBtn = makeButton('SHOW FPS: OFF', 'btn');
-    this.fpsBtns.push(fpsBtn);
-    fpsBtn.addEventListener('click', () => cb.onFps());
+    const soundRow = el('div', 'opt-row');
+    soundRow.appendChild(el('span', 'opt-label', 'Sound'));
+    const soundSeg = el('div', 'opt-seg');
+    for (const on of [true, false] as const) {
+      const b = el('button', 'seg-btn', on ? 'ON' : 'OFF');
+      b.type = 'button';
+      b.dataset.sound = on ? 'on' : 'off';
+      b.setAttribute('aria-label', on ? 'Sound on' : 'Sound off');
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => cb.onSoundSelect(on));
+      this.muteBtns.push(b);
+      soundSeg.appendChild(b);
+    }
+    soundRow.appendChild(soundSeg);
+    optPanel.appendChild(soundRow);
+
+    const fpsRow = el('div', 'opt-row');
+    fpsRow.appendChild(el('span', 'opt-label', 'Show FPS'));
+    const fpsSeg = el('div', 'opt-seg');
+    for (const on of [true, false] as const) {
+      const b = el('button', 'seg-btn', on ? 'ON' : 'OFF');
+      b.type = 'button';
+      b.dataset.fps = on ? 'on' : 'off';
+      b.setAttribute('aria-label', on ? 'Show FPS on' : 'Show FPS off');
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => cb.onFpsSelect(on));
+      this.fpsBtns.push(b);
+      fpsSeg.appendChild(b);
+    }
+    fpsRow.appendChild(fpsSeg);
+    optPanel.appendChild(fpsRow);
+
+    const optActions = el('div', 'panel-actions');
     this.fullscreenBtn = makeButton('FULLSCREEN', 'btn');
     this.fullscreenBtns.push(this.fullscreenBtn);
     this.fullscreenBtn.addEventListener('click', () => cb.onFullscreen());
     this.installBtn = makeButton('INSTALL APP', 'btn install');
     this.installBtn.hidden = true;
     this.installBtn.addEventListener('click', () => cb.onInstall());
-    optGrid.append(soundBtn, fpsBtn, this.fullscreenBtn, this.installBtn);
-    optPanel.appendChild(optGrid);
-
-    const optActions = el('div', 'panel-actions');
     const doneBtn = makeButton('DONE', 'btn primary');
     doneBtn.addEventListener('click', () => cb.onOptionsClose());
-    optActions.appendChild(doneBtn);
+    optActions.append(this.fullscreenBtn, this.installBtn, doneBtn);
     optPanel.appendChild(optActions);
     optPanel.appendChild(el('div', 'options-version', formatVersion()));
 
@@ -487,11 +509,21 @@ export class Screens {
   }
 
   setMuted(muted: boolean): void {
-    for (const b of this.muteBtns) b.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
+    const activeValue = muted ? 'off' : 'on';
+    for (const b of this.muteBtns) {
+      const active = b.dataset.sound === activeValue;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
   }
 
   setFpsLabel(enabled: boolean): void {
-    for (const b of this.fpsBtns) b.textContent = enabled ? 'SHOW FPS: ON' : 'SHOW FPS: OFF';
+    const activeValue = enabled ? 'on' : 'off';
+    for (const b of this.fpsBtns) {
+      const active = b.dataset.fps === activeValue;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
   }
 
   setFullscreenAvailable(available: boolean): void {

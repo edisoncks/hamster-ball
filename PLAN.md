@@ -62,7 +62,7 @@ Milestone checklist. All milestones are complete.
 
 ## M9 — Tests, QA script, review, docs
 - [x] Vitest suites: physics, collision, scoring, match, match settings, visual quality/version, stages, AI, audio, gamepad, adaptive resolution, static batching, determinism (108 tests across 13 test files)
-- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (287 checks, 51 screenshots)
+- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (290 checks, 51 screenshots)
 - [x] Review screenshots, fix visible problems, re-run to green
 - [x] Final docs (README, AGENTS, PLAN) and tuning table
 
@@ -93,7 +93,8 @@ Changes and fixes incorporated after the initial complete version, grouped by ar
 - [x] Audio unlock/resume hardening: AudioContext retries on pointer/touch/click/key gestures and any non-running state (suspended/interrupted); music scheduler only schedules while running and re-anchors on `statechange → running`; audio debug state exposed to telemetry.
 - [x] Counter Push help text updated for the 37 m/s inward launch.
 - [x] Quality control in the shared Options panel: HIGH / LOW segmented control persisted under `hamster-ball-quality`, applied live from title or pause by rebuilding renderer/canvas + visuals while preserving sim/pause state; precedence `?quality=` URL override > saved choice > touch default (low) / desktop default (high), with manual changes clearing the URL override; unit tests and QA section + options-quality screenshots.
-- [x] Version tracking and release instructions: `package.json` semver (current 1.1.0), Vite-injected app version + build ID (short `GITHUB_SHA` in CI, timestamp locally), version badge on the title screen and line in Options (`v<version> · <build>`), `version`/`build` in debug state, README release checklist including version bump (`npm version ... --no-git-tag-version`), commit, tag and live verification.
+- [x] Options panel Layout B: Sound and Show FPS converted from toggle buttons to ON/OFF segmented rows matching Difficulty/Quality; FULLSCREEN and DONE share the action row, with INSTALL APP joining only when installable; gamepad/desktop QA updated.
+- [x] Version tracking and release instructions: `package.json` semver (current 1.2.0), Vite-injected app version + build ID (short `GITHUB_SHA` in CI, timestamp locally), version badge on the title screen and line in Options (`v<version> · <build>`), `version`/`build` in debug state, README release checklist including version bump (`npm version ... --no-git-tag-version`), commit, tag and live verification.
 
 ### Rendering and performance
 - [x] Fidelity-preserving static prop batching (`src/rendering/static-batch.ts`): stage and title static flat-coloured props merge into up to four angular chunks per shadow-flag bucket with baked geometry, linear vertex colours, preserved normals/shadow flags and `matrixAutoUpdate = false`; transparent overlays, textured floors, moving groups and hamster models stay separate. Shadow-pass draw calls drop from 52→8 (title), 40→10 (Pantry Press) and 171→27 (Sunflower Spin); colour pass drops where props were visible. Verified with 22 deterministic before/after canvas captures (title high/low/DPR 2, all stages high/low, DPR 2, mobile): only isolated anti-aliased edge pixels differ (≤202 of 921,600 pixels over 0.8%, mean absolute error ≤2.1e-5).
@@ -109,4 +110,4 @@ Changes and fixes incorporated after the initial complete version, grouped by ar
 
 ### Docs and license
 - [x] MIT license: `LICENSE` (Copyright (c) 2026 Edison Chong), `"license": "MIT"` in `package.json`, License section in `README.md` (`"private": true` retained to prevent npm publishing).
-- [x] Documentation audit: README, AGENTS, PLAN and `src/stages/README.md` aligned with current controls, quality options, version display/release steps, guardrails, ghost pad, license, persistence, stage contract and counts (108 tests across 13 test files, 287 QA checks, 51 QA screenshots).
+- [x] Documentation audit: README, AGENTS, PLAN and `src/stages/README.md` aligned with current controls, quality options, version display/release steps, guardrails, ghost pad, license, persistence, stage contract and counts (108 tests across 13 test files, 290 QA checks, 51 QA screenshots).
