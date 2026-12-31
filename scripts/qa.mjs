@@ -289,8 +289,27 @@ async function desktopRun(browser, quality, full) {
     'DONE closes the options panel back to the title screen',
   );
 
+  // match setup sheet (opened by START MATCH)
+  await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+  await page.waitForTimeout(180);
+  check(await page.locator('.match-setup-overlay').isVisible(), 'START MATCH opens the Match Setup sheet');
+  check(
+    (await page.textContent('.rounds-value')) === '6' && (await page.textContent('.round-time-value')) === '60 s',
+    'match setup defaults to 6 rounds and 60 s',
+  );
+  check((await page.locator('.arena-chip.on').count()) === 3, 'match setup defaults to all 3 arenas');
+  await shot(page, `match-setup-${quality}.png`);
+  await page.getByRole('button', { name: 'BACK' }).click();
+  await page.waitForTimeout(160);
+  check(
+    !(await page.locator('.match-setup-overlay').isVisible()) && (await page.locator('.title-screen').isVisible()),
+    'BACK closes Match Setup back to the title',
+  );
+
   // start match -> stage intro -> countdown -> playing
-  await page.getByRole('button', { name: 'START MATCH' }).click();
+  await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+  await page.waitForTimeout(160);
+  await page.getByRole('button', { name: 'PLAY' }).click();
   await waitScreen(page, 'stageIntro');
   await page.waitForTimeout(250);
   check(await page.locator('.stage-intro').isVisible(), 'stage intro overlay visible');
@@ -396,7 +415,9 @@ async function desktopRun(browser, quality, full) {
     await waitScreen(page, 'title');
     check(await page.locator('.title-screen').isVisible(), 'TITLE button returns to the title screen');
     // play another match quickly, then REMATCH
-    await page.getByRole('button', { name: 'START MATCH' }).click();
+    await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+    await page.waitForTimeout(160);
+    await page.getByRole('button', { name: 'PLAY' }).click();
     await waitScreen(page, 'stageIntro');
     await page.waitForTimeout(360);
     await page.keyboard.press('KeyX');
@@ -623,7 +644,11 @@ async function mobileRun(browser) {
   await page.waitForTimeout(180);
   check(!(await page.locator('.options-overlay').isVisible()), 'DONE closes options on touch layout');
   await shot(page, 'mobile-title.png');
-  await page.getByRole('button', { name: 'START MATCH' }).click();
+  await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+  await page.waitForTimeout(180);
+  check(await page.locator('.match-setup-overlay').isVisible(), 'START MATCH opens Match Setup on touch layout');
+  await shot(page, 'mobile-match-setup.png');
+  await page.getByRole('button', { name: 'PLAY' }).click();
   await waitScreen(page, 'stageIntro');
   await page.waitForTimeout(360);
   await page.keyboard.press('KeyX');
@@ -850,8 +875,30 @@ async function gamepadRun(browser) {
   await page.waitForTimeout(200);
   check(!(await page.locator('.options-overlay').isVisible()), 'A on DONE closes the options panel');
   await press(A);
+  await page.waitForTimeout(200);
+  check(await page.locator('.match-setup-overlay').isVisible(), 'gamepad A on START MATCH opens Match Setup');
+  check((await page.textContent('.rounds-value')) === '6', 'Match Setup starts at 6 rounds');
+  await press(D_RIGHT); // rounds +
+  check((await focusText()) === '+', `d-pad right reaches the rounds + button (${await focusText()})`);
+  await press(A);
+  check((await page.textContent('.rounds-value')) === '7', 'A increases the round count to 7');
+  await press(D_LEFT); // rounds -
+  await press(A);
+  check((await page.textContent('.rounds-value')) === '6', 'A decreases the round count back to 6');
+  await press(B);
+  await page.waitForTimeout(180);
+  check(
+    !(await page.locator('.match-setup-overlay').isVisible()) && (await page.locator('.title-screen').isVisible()),
+    'B closes Match Setup back to the title',
+  );
+  await press(A); // START MATCH
+  await page.waitForTimeout(180);
+  check(await page.locator('.match-setup-overlay').isVisible(), 'gamepad reopens Match Setup on START MATCH');
+  for (let i = 0; i < 7; i++) await press(D_RIGHT); // rounds -, +, time -, +, 3 arenas, PLAY
+  check((await focusText()) === 'PLAY', `d-pad reaches PLAY in Match Setup (${await focusText()})`);
+  await press(A);
   const started = await waitScreen(page, 'stageIntro', 5000).then(() => true).catch(() => false);
-  check(started, 'gamepad A starts a match from the title menu');
+  check(started, 'gamepad A on PLAY starts a match');
   await page.waitForTimeout(360);
   await press(START);
   const counting = await waitScreen(page, 'countdown', 5000).then(() => true).catch(() => false);
@@ -1187,6 +1234,117 @@ async function pwaRun(browser) {
   await androidCtx.close();
 }
 
+// ---------------------------------------------------------------- match setup (custom rules)
+async function matchSetupRun(browser) {
+  console.log('\n=== Match setup (custom rules) ===');
+  const { context, page } = await newPage(browser, 'match-setup');
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(400);
+
+  // keyboard opens and closes the setup sheet
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(160);
+  check(await page.locator('.match-setup-overlay').isVisible(), 'Enter opens Match Setup from the title');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(160);
+  check(!(await page.locator('.match-setup-overlay').isVisible()), 'Escape closes Match Setup');
+
+  await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+  await page.waitForTimeout(160);
+
+  // steppers down to 1 round / 30 s, both floors reached
+  const roundsMinus = page.locator('.setup-field').nth(0).getByRole('button', { name: 'One fewer round' });
+  for (let i = 0; i < 5; i++) await roundsMinus.click();
+  const timeMinus = page.locator('.setup-field').nth(1).getByRole('button', { name: /shorter/ });
+  await timeMinus.click();
+  await timeMinus.click();
+  check(
+    (await page.textContent('.rounds-value')) === '1' &&
+      (await page.textContent('.round-time-value')) === '30 s' &&
+      (await roundsMinus.isDisabled()) &&
+      (await timeMinus.isDisabled()),
+    'steppers reach 1 round / 30 s and disable their lower bounds',
+  );
+
+  // arena toggles down to one; the last arena locks
+  await page.locator('.arena-chip', { hasText: 'PANTRY PRESS' }).click();
+  await page.locator('.arena-chip', { hasText: 'COUNTER PUSH' }).click();
+  await page.waitForTimeout(160);
+  const sunflower = page.locator('.arena-chip', { hasText: 'SUNFLOWER SPIN' });
+  check(
+    (await page.locator('.arena-chip.on').count()) === 1 &&
+      (await sunflower.getAttribute('aria-pressed')) === 'true' &&
+      (await sunflower.isDisabled()),
+    'arena toggles leave Sunflower Spin as the locked last arena',
+  );
+  const stored = await page.evaluate(() => localStorage.getItem('hamster-ball-match'));
+  check(
+    stored === JSON.stringify({ rounds: 1, roundLength: 30, stages: ['sunflower-spin'] }),
+    `match settings persist in localStorage (${stored})`,
+  );
+
+  await page.getByRole('button', { name: 'PLAY' }).click();
+  await waitScreen(page, 'stageIntro');
+  await page.waitForTimeout(220);
+  check((await page.textContent('.intro-card')).includes('ROUND 1 OF 1'), 'stage intro shows a 1-round match');
+  check((await page.textContent('.intro-card')).includes('Sunflower Spin'), 'stage intro uses the selected arena');
+  await page.keyboard.press('KeyX');
+  await waitScreen(page, 'countdown');
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(250);
+  const st = await getState(page);
+  const timerStart = ((await page.textContent('.timer')) ?? '').trim();
+  check(
+    st.roundsTotal === 1 &&
+      st.roundLength === 30 &&
+      st.stageId === 'sunflower-spin' &&
+      Math.round(st.roundTime) === 30 &&
+      timerStart === '30' &&
+      (await page.textContent('.round-chip'))?.includes('ROUND 1 / 1') &&
+      (await page.textContent('.stage-chip')) === 'Sunflower Spin',
+    `custom match runs 1 round of 30 s on Sunflower Spin (timer ${timerStart})`,
+  );
+
+  await page.evaluate(() => window.__hamsterBall.setTime(0.05));
+  await waitScreen(page, 'roundResults', 6000);
+  await page.waitForTimeout(250);
+  check((await page.textContent('.round-results')).includes('ROUND 1 OF 1 COMPLETE'), 'round results mark round 1 of 1');
+  check((await page.textContent('.next-arena')).includes('FINAL ROUND'), 'single-round match shows the final-round notice');
+  await page.keyboard.press('Space');
+  await waitScreen(page, 'matchResults');
+  await page.waitForTimeout(250);
+  check(await page.locator('.match-results').isVisible(), 'single-round match goes straight to match results');
+
+  await page.getByRole('button', { name: 'REMATCH' }).click();
+  await waitScreen(page, 'countdown', 5000);
+  await waitScreen(page, 'playing', 12000);
+  await page.waitForTimeout(250);
+  const rs = await getState(page);
+  check(
+    rs.roundsTotal === 1 &&
+      rs.roundLength === 30 &&
+      rs.stageId === 'sunflower-spin' &&
+      (await page.textContent('.round-chip'))?.includes('ROUND 1 / 1'),
+    'REMATCH reuses the custom match settings without reopening setup',
+  );
+
+  // settings survive a reload and repopulate the sheet
+  await page.goto(`${BASE}/?qa=1&seed=43&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
+  await page.waitForTimeout(160);
+  check(
+    (await page.textContent('.rounds-value')) === '1' &&
+      (await page.textContent('.round-time-value')) === '30 s' &&
+      (await page.locator('.arena-chip.on').count()) === 1 &&
+      (await page.locator('.arena-chip', { hasText: 'SUNFLOWER SPIN' }).getAttribute('aria-pressed')) === 'true',
+    'saved match settings reload into Match Setup',
+  );
+  await context.close();
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   await startServer();
@@ -1194,6 +1352,7 @@ async function main() {
   try {
     await desktopRun(browser, 'high', true);
     await desktopRun(browser, 'low', false);
+    await matchSetupRun(browser);
     await pwaRun(browser);
     for (const stageId of STAGES) await stageRun(browser, 'high', stageId);
     for (const stageId of STAGES) await stageRun(browser, 'low', stageId);

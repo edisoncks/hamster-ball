@@ -13,7 +13,7 @@ npm install        # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (84 tests)
+npm test           # Vitest unit tests (93 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -28,7 +28,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 
-Matches are 6 rounds of 60 s. Stages rotate Pantry Press → Counter Push → Sunflower Spin, twice. Highest total wins; a tie is a DRAW.
+By default a match is 6 rounds of 60 s across all three arenas, rotating Pantry Press → Counter Push → Sunflower Spin twice. Before starting, **START MATCH → MATCH SETUP** lets you change the number of rounds, the round time, and which arenas are in the pool. Highest total wins; a tie is a DRAW.
 
 ## Stages
 
@@ -51,9 +51,9 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ## UI and options
 
-- Title: **START MATCH**, **HELP**, **OPTIONS**. The shared OPTIONS panel (open from the title or pause menu) holds Difficulty (EASY / NORMAL / HARD segments), SOUND, SHOW FPS, FULLSCREEN and INSTALL APP. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space starts a match.
+- Title: **START MATCH**, **HELP**, **OPTIONS**. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) holds Difficulty (EASY / NORMAL / HARD segments), SOUND, SHOW FPS, FULLSCREEN and INSTALL APP. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it.
 - URL options:
-  - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`).
+  - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`). Round 1 starts there, then the match continues through the selected arena pool.
   - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
   - `?quality=low|high` — force a quality preset (touch devices start low).
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
@@ -72,7 +72,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 84 unit tests (Vitest, no browser needed)
+npm test            # 93 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```

@@ -6,15 +6,23 @@ import { createBotControllers, type BotController } from '../actors/hamster/ai';
 import {
   BALL,
   CURSOR,
+  DEFAULT_STAGE_ID,
   DIFFICULTIES,
   FIXED_DT,
   FIXED_HZ,
   ROUND,
   STORAGE_KEYS,
-  rotationStartingAt,
+  secondsToTicks,
   type Difficulty,
   type StageId,
 } from '../core/config';
+import {
+  buildStageOrder,
+  loadMatchSettings,
+  normalizeMatchSettings,
+  saveMatchSettings,
+  type MatchSettings,
+} from '../core/match-settings';
 import { AdaptiveResolution } from '../core/adaptive-resolution';
 import { GamepadSource } from '../core/gamepad';
 import { KeyboardState } from '../core/input';
@@ -66,6 +74,10 @@ export interface HamsterBallDebugState extends SimDebugState {
   quality: QualityLevel;
   touch: boolean;
   audio: AudioDebugInfo;
+  roundsTotal: number;
+  roundLength: number;
+  setupOpen: boolean;
+  matchSettings: MatchSettings;
 }
 
 export interface HamsterBallDebug {
@@ -157,6 +169,8 @@ export class Game {
   private stageVisual: { update(dt: number, t: number): void; dispose(): void } | null = null;
 
   private difficulty: Difficulty;
+  private matchSettings: MatchSettings;
+  private readonly bootStageOverride: StageId | null;
   private matchStartStage: StageId;
   private screen: ScreenName = 'title';
   private paused = false;
@@ -200,7 +214,9 @@ export class Game {
     this.difficulty = readStoredDifficulty();
     this.showFps = readStoredFlag(STORAGE_KEYS.fps);
     this.fullscreenSupported = isFullscreenSupported();
-    this.matchStartStage = options.bootStage ?? 'pantry-press';
+    this.matchSettings = loadMatchSettings();
+    this.bootStageOverride = options.bootStage ?? null;
+    this.matchStartStage = this.bootStageOverride ?? buildStageOrder(this.matchSettings)[0] ?? DEFAULT_STAGE_ID;
     this.reducedMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -228,7 +244,8 @@ export class Game {
     // --- sim + actors -------------------------------------------------------------
     this.sim = new MatchSim({
       seed: options.seed,
-      stageOrder: rotationStartingAt(this.matchStartStage),
+      stageOrder: buildStageOrder(this.matchSettings, this.bootStageOverride ?? undefined),
+      roundTicksTotal: secondsToTicks(this.matchSettings.roundLength),
     });
     this.bots = createBotControllers(this.difficulty, deriveSeed(options.seed, 'bots'));
     this.viewBalls = ROSTER.map(() => ({ px: 0, py: BALL.radius, pz: 0 }));
@@ -258,6 +275,18 @@ export class Game {
         this.audio.click();
         this.startMatch(this.matchStartStage, false);
       },
+      onSetupOpen: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.openMatchSetup();
+      },
+      onSetupClose: () => {
+        this.audio.click();
+        this.closeMatchSetup();
+      },
+      onRoundsChange: (delta: number) => this.adjustRounds(delta),
+      onRoundLengthChange: (delta: number) => this.adjustRoundLength(delta),
+      onStageToggle: (stage: StageId) => this.toggleStage(stage),
       onDifficultySelect: (d: Difficulty) => this.selectDifficulty(d),
       onOptions: () => {
         this.unlockAudio();
@@ -303,6 +332,7 @@ export class Game {
       onResultsAdvance: () => this.advanceFromRoundResults(),
     };
     this.screens = new Screens(options.uiRoot, callbacks);
+    this.screens.setMatchSettings(this.matchSettings);
     this.screens.setDifficultyLabel(this.difficulty);
     this.screens.setMuted(this.audio.muted);
     this.screens.setFpsLabel(this.showFps);
@@ -547,6 +577,50 @@ export class Game {
     this.audio.click();
   }
 
+  private openMatchSetup(): void {
+    this.screens.setMatchSettings(this.matchSettings);
+    this.screens.setMatchSetupVisible(true);
+  }
+
+  private closeMatchSetup(): void {
+    this.screens.setMatchSetupVisible(false);
+  }
+
+  private applyMatchSettings(next: MatchSettings): void {
+    this.matchSettings = next;
+    saveMatchSettings(next);
+    if (!this.bootStageOverride) {
+      this.matchStartStage = buildStageOrder(next)[0] ?? DEFAULT_STAGE_ID;
+    }
+    this.screens.setMatchSettings(next);
+  }
+
+  private adjustRounds(delta: number): void {
+    this.audio.click();
+    const next = normalizeMatchSettings({ ...this.matchSettings, rounds: this.matchSettings.rounds + delta });
+    if (next.rounds === this.matchSettings.rounds) return;
+    this.applyMatchSettings(next);
+  }
+
+  private adjustRoundLength(delta: number): void {
+    this.audio.click();
+    const next = normalizeMatchSettings({ ...this.matchSettings, roundLength: this.matchSettings.roundLength + delta });
+    if (next.roundLength === this.matchSettings.roundLength) return;
+    this.applyMatchSettings(next);
+  }
+
+  private toggleStage(stage: StageId): void {
+    const selected = new Set<StageId>(this.matchSettings.stages);
+    if (selected.has(stage)) {
+      if (selected.size <= 1) return;
+      selected.delete(stage);
+    } else {
+      selected.add(stage);
+    }
+    this.audio.click();
+    this.applyMatchSettings(normalizeMatchSettings({ ...this.matchSettings, stages: [...selected] }));
+  }
+
   private selectDifficulty(d: Difficulty): void {
     this.unlockAudio();
     if (DIFFICULTIES.includes(d) && d !== this.difficulty) {
@@ -596,6 +670,7 @@ export class Game {
     if (this.screens.isInstallHelpVisible()) return this.screens.installHelpOverlay;
     if (this.screens.isFullscreenPromptVisible()) return this.screens.fullscreenPrompt;
     if (this.screens.isOptionsVisible()) return this.screens.optionsOverlay;
+    if (this.screens.isMatchSetupVisible()) return this.screens.matchSetup;
     if (this.helpOpen || this.screens.isHelpVisible()) return this.screens.helpOverlay;
     if (this.screen === 'title') return this.screens.titleScreen;
     if (this.screen === 'matchResults') return this.screens.matchResults;
@@ -662,7 +737,10 @@ export class Game {
       if (screen === 'stageIntro' && this.introTimer > 0.2) this.skipStageIntro();
     }
     if (gp.pausePressed) {
-      if (
+      if (screen === 'title' && this.screens.isMatchSetupVisible()) {
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      } else if (
         screen === 'title' &&
         !this.screens.isHelpVisible() &&
         !this.screens.isFullscreenPromptVisible() &&
@@ -670,7 +748,7 @@ export class Game {
         !this.screens.isInstallHelpVisible()
       ) {
         this.audio.click();
-        this.startMatch(this.matchStartStage, false);
+        this.openMatchSetup();
       } else if (screen !== 'stageIntro') {
         this.handleAction('pause');
       }
@@ -699,6 +777,9 @@ export class Game {
       if (gp.backPressed) {
         if (this.screens.isInstallHelpVisible()) {
           this.closeInstallHelp();
+          this.audio.click();
+        } else if (this.screens.isMatchSetupVisible()) {
+          this.closeMatchSetup();
           this.audio.click();
         } else if (this.screens.isOptionsVisible()) {
           this.closeOptions();
@@ -735,17 +816,23 @@ export class Game {
   private handleFlowKey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     if (e.code === 'Enter' || e.code === 'Space') {
-      if (
-        this.screen === 'title' &&
-        !this.screens.isHelpVisible() &&
-        !this.screens.isFullscreenPromptVisible() &&
-        !this.screens.isOptionsVisible() &&
-        !this.screens.isInstallHelpVisible()
-      ) {
-        e.preventDefault();
-        this.unlockAudio();
-        this.audio.click();
-        this.startMatch(this.matchStartStage, false);
+      if (this.screen === 'title') {
+        if (this.screens.isMatchSetupVisible()) {
+          e.preventDefault();
+          this.unlockAudio();
+          this.audio.click();
+          this.startMatch(this.matchStartStage, false);
+        } else if (
+          !this.screens.isHelpVisible() &&
+          !this.screens.isFullscreenPromptVisible() &&
+          !this.screens.isOptionsVisible() &&
+          !this.screens.isInstallHelpVisible()
+        ) {
+          e.preventDefault();
+          this.unlockAudio();
+          this.audio.click();
+          this.openMatchSetup();
+        }
       } else if (this.screen === 'roundResults') {
         e.preventDefault();
         this.advanceFromRoundResults();
@@ -759,6 +846,9 @@ export class Game {
       case 'pause':
         if (this.screens.isInstallHelpVisible()) {
           this.closeInstallHelp();
+          this.audio.click();
+        } else if (this.screens.isMatchSetupVisible()) {
+          this.closeMatchSetup();
           this.audio.click();
         } else if (this.screens.isOptionsVisible()) {
           this.closeOptions();
@@ -804,6 +894,7 @@ export class Game {
 
   private toggleHelp(): void {
     if (this.screen === 'title') {
+      if (this.screens.isMatchSetupVisible()) return;
       this.screens.setHelp(!this.screens.isHelpVisible());
       this.audio.click();
       return;
@@ -846,6 +937,7 @@ export class Game {
     this.paused = false;
     this.helpOpen = false;
     this.screens.setOptionsVisible(false);
+    this.screens.setMatchSetupVisible(false);
     this.screens.hideInstallHelp();
     this.screens.hideStageIntro();
     this.screens.setCountdown(null);
@@ -907,6 +999,7 @@ export class Game {
   private startMatch(startStage: StageId, skipIntro: boolean): void {
     this.screens.setFullscreenPrompt(false);
     this.screens.setOptionsVisible(false);
+    this.screens.setMatchSetupVisible(false);
     this.screens.hideInstallHelp();
     this.screens.hideTitle();
     this.screens.hideRoundResults();
@@ -920,7 +1013,8 @@ export class Game {
     this.audio.stopHum();
 
     this.matchStartStage = startStage;
-    this.sim.stageOrder = rotationStartingAt(startStage);
+    this.sim.stageOrder = buildStageOrder(this.matchSettings, startStage);
+    this.sim.roundTicksTotal = secondsToTicks(this.matchSettings.roundLength);
     this.sim.resetMatch();
     for (const bot of this.bots) {
       bot.setDifficulty(this.difficulty);
@@ -956,7 +1050,7 @@ export class Game {
       blurb: stage.blurb,
       mechanism: stage.mechanism,
       roundIndex: this.sim.roundIndex,
-      roundsTotal: ROUND.roundsPerMatch,
+      roundsTotal: this.sim.stageOrder.length,
       accent: stage.accent,
       icon: stageHazardIcon(stage.id),
     });
@@ -997,15 +1091,16 @@ export class Game {
     this.audio.stopHum();
     this.audio.setDuck(true);
     const nextIndex = this.sim.roundIndex + 1;
+    const roundsTotal = this.sim.stageOrder.length;
     let nextStage: { name: string; blurb: string; icon: HazardKind } | null = null;
-    if (nextIndex < ROUND.roundsPerMatch) {
+    if (nextIndex < roundsTotal) {
       const id = this.sim.stageOrder[nextIndex];
       const info = listStages().find((s) => s.id === id);
       if (info) nextStage = { name: info.name, blurb: info.blurb, icon: stageHazardIcon(id) };
     }
     this.screens.showRoundResults({
       roundIndex: this.sim.roundIndex,
-      roundsTotal: ROUND.roundsPerMatch,
+      roundsTotal,
       rows: this.sim.standings('round'),
       accent: this.sim.stage.accent,
       nextStage,
@@ -1017,7 +1112,7 @@ export class Game {
     this.audio.click();
     this.screens.hideRoundResults();
     const nextIndex = this.sim.roundIndex + 1;
-    if (nextIndex >= ROUND.roundsPerMatch) {
+    if (nextIndex >= this.sim.stageOrder.length) {
       this.enterMatchResults();
       return;
     }
@@ -1321,7 +1416,7 @@ export class Game {
       this.hud.update({
         timeLeft: this.sim.roundTicksLeft / FIXED_HZ,
         roundIndex: this.sim.roundIndex,
-        roundsTotal: ROUND.roundsPerMatch,
+        roundsTotal: this.sim.stageOrder.length,
         stageName: stage.name,
         stageAccent: stage.accent,
         scores: this.sim.balls.map((b) => b.score),
@@ -1343,7 +1438,7 @@ export class Game {
     const lines: string[] = [];
     lines.push(`fps ${this.fps.toFixed(0)}  res ${this.resScale.toFixed(2)}  q ${this.quality.level}`);
     lines.push(`screen ${this.screen}  phase ${s.phase}  paused ${this.paused}`);
-    lines.push(`stage ${s.stageId}  round ${s.roundIndex + 1}/${ROUND.roundsPerMatch}  t ${s.roundTime.toFixed(2)}  tick ${s.tick}`);
+    lines.push(`stage ${s.stageId}  round ${s.roundIndex + 1}/${this.sim.stageOrder.length}  t ${s.roundTime.toFixed(2)}  tick ${s.tick}`);
     lines.push(`seed ${this.opts.seed}  rng ${s.rngState}`);
     const au = this.audio.getDebugInfo();
     lines.push(`audio ${au.state}  song ${au.song ?? '-'}  notes ${au.notesScheduled}  muted ${au.muted}`);
@@ -1372,6 +1467,10 @@ export class Game {
         quality: this.quality.level,
         touch: this.opts.touchMode,
         audio: this.audio.getDebugInfo(),
+        roundsTotal: this.sim.stageOrder.length,
+        roundLength: this.sim.roundTicksTotal / FIXED_HZ,
+        setupOpen: this.screens.isMatchSetupVisible(),
+        matchSettings: { ...this.matchSettings, stages: [...this.matchSettings.stages] },
       }),
       teleport: (ballId, x, z) => {
         this.sim.teleport(ballId, x, z);

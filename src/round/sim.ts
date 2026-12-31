@@ -39,8 +39,10 @@ export type SimEvent =
 
 export interface MatchSimOptions {
   seed: number;
-  /** Stage order for the match; defaults to the standard 6-round rotation. */
+  /** Stage order for the match; its length is the number of rounds. */
   stageOrder?: readonly StageId[];
+  /** Round length in fixed ticks; defaults to ROUND_LENGTH_TICKS (60 s). */
+  roundTicksTotal?: number;
 }
 
 export interface SimBallDebug {
@@ -96,6 +98,8 @@ export class MatchSim {
   tick = 0;
   /** Play ticks elapsed in the current round (0 at GO). */
   playTick = 0;
+  /** Round length in fixed ticks for this match (set before setupRound). */
+  roundTicksTotal = ROUND_LENGTH_TICKS;
   roundTicksLeft = ROUND_LENGTH_TICKS;
   countdownTicksLeft = COUNTDOWN_TICKS;
   events: SimEvent[] = [];
@@ -107,6 +111,10 @@ export class MatchSim {
     this.seed = options.seed >>> 0;
     this.rng = new RNG(deriveSeed(this.seed, 'match'));
     this.stageOrder = (options.stageOrder ?? STAGE_ROTATION).slice();
+    if (options.roundTicksTotal !== undefined) {
+      this.roundTicksTotal = Math.max(1, Math.round(options.roundTicksTotal));
+    }
+    this.roundTicksLeft = this.roundTicksTotal;
     this.balls = ROSTER.map((p) => createBallState(p.id));
     this.stage = createStage(this.stageOrder[0] ?? DEFAULT_STAGE_ID, this.seed);
 
@@ -152,7 +160,7 @@ export class MatchSim {
     this.stage = createStage(stageId, deriveSeed(this.seed, 'stage', roundIndex, stageId));
     this.phase = 'countdown';
     this.countdownTicksLeft = COUNTDOWN_TICKS;
-    this.roundTicksLeft = ROUND_LENGTH_TICKS;
+    this.roundTicksLeft = this.roundTicksTotal;
     this.playTick = 0;
     this.pendingKOs.clear();
 
@@ -441,7 +449,7 @@ export class MatchSim {
 
   /** Set the remaining round time in seconds (clamped to the round length). */
   setTime(seconds: number): void {
-    this.roundTicksLeft = Math.max(0, Math.min(ROUND_LENGTH_TICKS, Math.round(seconds * FIXED_HZ)));
+    this.roundTicksLeft = Math.max(0, Math.min(this.roundTicksTotal, Math.round(seconds * FIXED_HZ)));
   }
 
   debugDash(ballId: number): boolean {
@@ -497,6 +505,8 @@ export class MatchSim {
       phase: this.phase,
       roundIndex: this.roundIndex,
       playTick: this.playTick,
+      roundTicksTotal: this.roundTicksTotal,
+      stageOrder: this.stageOrder.slice(),
       roundTicksLeft: this.roundTicksLeft,
       countdownTicksLeft: this.countdownTicksLeft,
       rngState: this.rng.state,

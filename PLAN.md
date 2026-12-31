@@ -77,3 +77,5 @@ Milestone checklist. All milestones are complete.
 - [x] Rendered capsule-ball favicon and PWA icons (sky badge), web app manifest, build-generated offline service worker
 - [x] Menu rework: shared Options panel (title START MATCH/HELP/OPTIONS; pause RESUME/OPTIONS/QUIT; segmented difficulty, sound, FPS, fullscreen)
 - [x] In-app INSTALL APP entry (deferred beforeinstallprompt + Android/iOS steps sheet) and menu/install QA checks
+- [x] Match Setup sheet opened by START MATCH: rounds 1–10, round time 30–180 s, arena pool toggles; persisted settings, custom stage order and per-match round ticks
+- [x] Match settings unit tests and QA coverage (custom 1-round 30 s Sunflower Spin match, persistence, gamepad setup navigation)

@@ -832,6 +832,194 @@ kbd {
   color: #6b5a4d;
 }
 
+/* ---------- match setup sheet ---------- */
+
+.overlay.match-setup-overlay {
+  z-index: 9;
+}
+
+.setup-panel {
+  width: min(520px, 95vw);
+  max-height: 94vh;
+  overflow: auto;
+  padding: 16px 20px 18px;
+  animation: card-in 0.2s ease-out;
+}
+
+.setup-panel h2 {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.setup-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.setup-label,
+.setup-arenas-label {
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  color: #6b5a4d;
+  text-transform: uppercase;
+}
+
+.setup-arenas-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  gap: 6px;
+}
+
+.step-btn {
+  font-family: var(--font);
+  font-weight: 900;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--ink);
+  background: #fff8ec;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  padding: 5px 0;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.07s ease, box-shadow 0.07s ease, background 0.12s ease;
+}
+
+.step-btn:hover {
+  background: #fff;
+}
+
+.step-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.step-btn:disabled {
+  opacity: 0.35;
+  box-shadow: 0 0 0 var(--ink);
+  cursor: default;
+}
+
+.step-btn:focus-visible,
+.seg-btn:focus-visible,
+.arena-chip:focus-visible {
+  outline: 3px dashed var(--ink);
+  outline-offset: 2px;
+}
+
+.step-btn.pad-focus,
+.arena-chip.pad-focus {
+  outline: 4px solid var(--sunflower);
+  outline-offset: 2px;
+}
+
+.step-value {
+  text-align: center;
+  font-weight: 900;
+  font-size: 1.06rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+
+.arena-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.arena-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: #fff8ec;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 8px 5px;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.12s ease, transform 0.07s ease, box-shadow 0.07s ease;
+}
+
+.arena-chip:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.arena-chip .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  flex: none;
+}
+
+.arena-chip .tick {
+  opacity: 0;
+  font-weight: 900;
+}
+
+.arena-chip.on {
+  background: var(--dash);
+}
+
+.arena-chip.on .tick {
+  opacity: 1;
+}
+
+.arena-chip:disabled {
+  cursor: default;
+}
+
+.arena-chip:disabled:active {
+  transform: none;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.setup-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.setup-actions .btn {
+  padding: 9px 22px;
+  font-size: 0.95rem;
+}
+
+.setup-actions .btn.primary {
+  min-width: 120px;
+}
+
 /* ---------- HUD ---------- */
 
 .hud {
@@ -1438,6 +1626,47 @@ kbd {
     border-radius: 9px;
   }
   .options-panel .panel-actions .btn {
+    padding: 6px 18px;
+    font-size: 0.84rem;
+  }
+  .setup-panel {
+    padding: 12px 14px;
+  }
+  .setup-panel h2 {
+    font-size: 1.2rem;
+    margin-bottom: 8px;
+  }
+  .setup-fields {
+    gap: 8px 10px;
+    margin-bottom: 8px;
+  }
+  .setup-label,
+  .setup-arenas-label {
+    font-size: 0.68rem;
+  }
+  .stepper {
+    grid-template-columns: 30px 1fr 30px;
+    gap: 5px;
+  }
+  .step-btn {
+    font-size: 0.95rem;
+    padding: 4px 0;
+    border-radius: 9px;
+  }
+  .step-value {
+    font-size: 0.92rem;
+    padding: 3px 4px;
+    border-radius: 9px;
+  }
+  .arena-chips {
+    margin-bottom: 10px;
+  }
+  .arena-chip {
+    font-size: 0.66rem;
+    padding: 6px 4px;
+    border-radius: 10px;
+  }
+  .setup-actions .btn {
     padding: 6px 18px;
     font-size: 0.84rem;
   }

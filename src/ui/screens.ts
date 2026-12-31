@@ -1,13 +1,20 @@
-import { ROUND, type Difficulty } from '../core/config';
+import { ROUND, type Difficulty, type StageId } from '../core/config';
+import { MATCH_LIMITS, type MatchSettings } from '../core/match-settings';
 import type { StandingRow } from '../round/scoring';
 import type { BallShape } from '../core/roster';
 import type { InstallPlatform } from '../mobile/install';
+import { PALETTE } from '../rendering/palette';
 import { clearNode, el, hazardSvg, makeButton, shapeSvg } from './dom';
 
 export type HazardKind = 'pin' | 'ram' | 'sun';
 
 export interface ScreenCallbacks {
   onStart(): void;
+  onSetupOpen(): void;
+  onSetupClose(): void;
+  onRoundsChange(delta: number): void;
+  onRoundLengthChange(delta: number): void;
+  onStageToggle(stage: StageId): void;
   onDifficultySelect(d: Difficulty): void;
   onOptions(): void;
   onOptionsClose(): void;
@@ -64,8 +71,16 @@ export class Screens {
   readonly fullscreenPrompt: HTMLElement;
   readonly optionsOverlay: HTMLElement;
   readonly installHelpOverlay: HTMLElement;
+  readonly matchSetup: HTMLElement;
 
   private readonly difficultyBtns: HTMLButtonElement[] = [];
+  private readonly roundsMinusBtn: HTMLButtonElement;
+  private readonly roundsPlusBtn: HTMLButtonElement;
+  private readonly timeMinusBtn: HTMLButtonElement;
+  private readonly timePlusBtn: HTMLButtonElement;
+  private readonly roundsValueEl: HTMLElement;
+  private readonly roundTimeValueEl: HTMLElement;
+  private readonly stageBtns: Array<{ id: StageId; el: HTMLButtonElement }> = [];
   private readonly muteBtns: HTMLButtonElement[] = [];
   private readonly fpsBtns: HTMLButtonElement[] = [];
   private readonly fullscreenBtns: HTMLButtonElement[] = [];
@@ -94,7 +109,7 @@ export class Screens {
     const menu = el('div', 'title-menu');
     const btnRow = el('div', 'menu-buttons');
     const startBtn = makeButton('START MATCH', 'btn primary big');
-    startBtn.addEventListener('click', () => cb.onStart());
+    startBtn.addEventListener('click', () => cb.onSetupOpen());
     const helpBtn = makeButton('HELP', 'btn');
     helpBtn.addEventListener('click', () => cb.onHelp());
     const optionsBtn = makeButton('OPTIONS', 'btn');
@@ -195,7 +210,7 @@ export class Screens {
       'Push rivals off the stage or into a hazard to eliminate them.',
       'The last hamster to touch a victim within 3 seconds earns +1. No touch, no point.',
       'Eliminated balls respawn after 1.6 s with 1 s of invulnerability.',
-      'Rounds last 60 s. A match is 6 rounds across 3 arenas. Highest total wins.',
+      'Defaults: 60 s rounds, 6 rounds across 3 arenas — change them in MATCH SETUP before starting. Highest total wins.',
     ]) {
       rules.appendChild(el('li', '', r));
     }
@@ -205,7 +220,7 @@ export class Screens {
     c3.appendChild(el('h3', '', 'Arenas'));
     const arenaHelp: Array<[HazardKind, string, string]> = [
       ['pin', 'Pantry Press', 'Rolling pins crush three marked zones every 4.5 s. Watch the red ring.'],
-      ['ram', 'Counter Push', 'Piston rams punch in from opposite edges every 5 s, alternating axes. They shove at 15 m/s.'],
+      ['ram', 'Counter Push', 'Piston rams punch in from opposite edges every 5 s, alternating axes. A hit launches you across the counter at 37 m/s.'],
       ['sun', 'Sunflower Spin', 'The floor rotates and drags balls with it. Two sweeper arms circle the hub.'],
     ];
     for (const [kind, name, text] of arenaHelp) {
@@ -342,6 +357,84 @@ export class Screens {
       if (e.target === this.installHelpOverlay) cb.onInstallHelpClose();
     });
     parent.appendChild(this.installHelpOverlay);
+
+    // --- match setup sheet (opened by START MATCH) --------------------------------
+    this.matchSetup = el('div', 'overlay match-setup-overlay');
+    this.matchSetup.hidden = true;
+    this.matchSetup.setAttribute('role', 'dialog');
+    this.matchSetup.setAttribute('aria-modal', 'true');
+    this.matchSetup.setAttribute('aria-label', 'Match setup');
+    const setupPanel = el('div', 'panel setup-panel');
+    setupPanel.appendChild(el('h2', '', 'MATCH SETUP'));
+
+    const stepBtn = (symbol: string, label: string, onClick: () => void): HTMLButtonElement => {
+      const b = el('button', 'step-btn', symbol);
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    const fields = el('div', 'setup-fields');
+    const roundsField = el('div', 'setup-field');
+    roundsField.appendChild(el('span', 'setup-label', 'Rounds'));
+    const roundsStepper = el('div', 'stepper');
+    this.roundsMinusBtn = stepBtn('−', 'One fewer round', () => cb.onRoundsChange(-1));
+    this.roundsPlusBtn = stepBtn('+', 'One more round', () => cb.onRoundsChange(1));
+    this.roundsValueEl = el('span', 'step-value rounds-value', '6');
+    roundsStepper.append(this.roundsMinusBtn, this.roundsValueEl, this.roundsPlusBtn);
+    roundsField.appendChild(roundsStepper);
+    fields.appendChild(roundsField);
+
+    const timeField = el('div', 'setup-field');
+    timeField.appendChild(el('span', 'setup-label', 'Round time'));
+    const timeStepper = el('div', 'stepper');
+    this.timeMinusBtn = stepBtn('−', `One step shorter (${MATCH_LIMITS.roundLengthStep} s)`, () =>
+      cb.onRoundLengthChange(-MATCH_LIMITS.roundLengthStep),
+    );
+    this.timePlusBtn = stepBtn('+', `One step longer (${MATCH_LIMITS.roundLengthStep} s)`, () =>
+      cb.onRoundLengthChange(MATCH_LIMITS.roundLengthStep),
+    );
+    this.roundTimeValueEl = el('span', 'step-value round-time-value', '60 s');
+    timeStepper.append(this.timeMinusBtn, this.roundTimeValueEl, this.timePlusBtn);
+    timeField.appendChild(timeStepper);
+    fields.appendChild(timeField);
+    setupPanel.appendChild(fields);
+
+    setupPanel.appendChild(el('span', 'setup-arenas-label', 'Arenas'));
+    const chips = el('div', 'arena-chips');
+    const arenaChips: Array<{ id: StageId; label: string; color: string }> = [
+      { id: 'pantry-press', label: 'PANTRY PRESS', color: PALETTE.terracotta },
+      { id: 'counter-push', label: 'COUNTER PUSH', color: PALETTE.stone },
+      { id: 'sunflower-spin', label: 'SUNFLOWER SPIN', color: PALETTE.sunflower },
+    ];
+    for (const arena of arenaChips) {
+      const chip = el('button', 'arena-chip');
+      chip.type = 'button';
+      chip.dataset.stage = arena.id;
+      chip.setAttribute('aria-pressed', 'false');
+      const dot = el('span', 'dot');
+      dot.style.background = arena.color;
+      chip.append(dot, document.createTextNode(arena.label), el('span', 'tick', '✓'));
+      chip.addEventListener('click', () => cb.onStageToggle(arena.id));
+      this.stageBtns.push({ id: arena.id, el: chip });
+      chips.appendChild(chip);
+    }
+    setupPanel.appendChild(chips);
+
+    const setupActions = el('div', 'setup-actions');
+    const playBtn = makeButton('PLAY', 'btn primary');
+    playBtn.addEventListener('click', () => cb.onStart());
+    const backBtn = makeButton('BACK', 'btn');
+    backBtn.addEventListener('click', () => cb.onSetupClose());
+    setupActions.append(playBtn, backBtn);
+    setupPanel.appendChild(setupActions);
+
+    this.matchSetup.appendChild(setupPanel);
+    this.matchSetup.addEventListener('click', (e) => {
+      if (e.target === this.matchSetup) cb.onSetupClose();
+    });
+    parent.appendChild(this.matchSetup);
   }
 
   // --- title ---------------------------------------------------------------
@@ -432,6 +525,30 @@ export class Screens {
 
   isInstallHelpVisible(): boolean {
     return !this.installHelpOverlay.hidden;
+  }
+
+  setMatchSettings(settings: MatchSettings): void {
+    this.roundsValueEl.textContent = String(settings.rounds);
+    this.roundTimeValueEl.textContent = `${settings.roundLength} s`;
+    this.roundsMinusBtn.disabled = settings.rounds <= MATCH_LIMITS.minRounds;
+    this.roundsPlusBtn.disabled = settings.rounds >= MATCH_LIMITS.maxRounds;
+    this.timeMinusBtn.disabled = settings.roundLength <= MATCH_LIMITS.minRoundLength;
+    this.timePlusBtn.disabled = settings.roundLength >= MATCH_LIMITS.maxRoundLength;
+    const only = settings.stages.length === 1 ? settings.stages[0] : null;
+    for (const { id, el: btn } of this.stageBtns) {
+      const on = settings.stages.includes(id);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.disabled = on && id === only;
+    }
+  }
+
+  setMatchSetupVisible(visible: boolean): void {
+    this.matchSetup.hidden = !visible;
+  }
+
+  isMatchSetupVisible(): boolean {
+    return !this.matchSetup.hidden;
   }
 
   // --- stage intro -----------------------------------------------------------

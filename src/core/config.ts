@@ -91,6 +91,7 @@ export const STORAGE_KEYS = {
   mute: 'hamster-ball-mute',
   fps: 'hamster-ball-fps',
   fullscreenAsk: 'hamster-ball-fullscreen-ask',
+  matchSettings: 'hamster-ball-match',
 } as const;
 
 export const CAMERA = {
