@@ -8,6 +8,7 @@ import { el } from '../ui/dom';
  */
 export class VirtualJoystick {
   readonly zone: HTMLElement;
+  private readonly ghost: HTMLElement;
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;
   private activePointer: number | null = null;
@@ -19,6 +20,10 @@ export class VirtualJoystick {
 
   constructor(parent: HTMLElement) {
     this.zone = el('div', 'joystick-zone');
+    this.ghost = el('div', 'joystick-ghost');
+    this.ghost.setAttribute('aria-hidden', 'true');
+    this.ghost.appendChild(el('div', 'joystick-ghost-knob'));
+    this.zone.appendChild(this.ghost);
     this.base = el('div', 'joystick-base');
     this.base.hidden = true;
     this.knob = el('div', 'joystick-knob');
@@ -43,6 +48,7 @@ export class VirtualJoystick {
     this.base.style.left = `${e.clientX}px`;
     this.base.style.top = `${e.clientY}px`;
     this.knob.style.transform = 'translate(0px, 0px)';
+    this.ghost.hidden = true;
     this.base.hidden = false;
     try {
       this.zone.setPointerCapture(e.pointerId);
@@ -81,6 +87,7 @@ export class VirtualJoystick {
     this.rawX = 0;
     this.rawY = 0;
     this.base.hidden = true;
+    this.ghost.hidden = false;
   }
 
   /** Normalised vector with a dead zone, y positive = up-screen. */
@@ -95,6 +102,7 @@ export class VirtualJoystick {
   setEnabled(enabled: boolean): void {
     this.zone.hidden = !enabled;
     if (!enabled) this.release();
+    else this.ghost.hidden = this.activePointer !== null;
   }
 
   dispose(): void {

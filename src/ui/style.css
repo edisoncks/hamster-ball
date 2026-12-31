@@ -1303,6 +1303,46 @@ kbd {
   touch-action: none;
 }
 
+.joystick-ghost {
+  position: absolute;
+  left: 22px;
+  bottom: 20px;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 3px dashed var(--ink);
+  background: rgba(255, 243, 224, 0.28);
+  box-shadow: 2px 3px 0 rgba(45, 49, 66, 0.28);
+  pointer-events: none;
+  animation: joystick-ghost-breathe 2.4s ease-in-out infinite;
+}
+
+.joystick-ghost[hidden] {
+  display: none;
+}
+
+.joystick-ghost-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: rgba(242, 193, 78, 0.62);
+  border: 3px solid var(--ink);
+}
+
+@keyframes joystick-ghost-breathe {
+  0%,
+  100% {
+    opacity: 0.36;
+  }
+  50% {
+    opacity: 0.54;
+  }
+}
+
 .joystick-base {
   position: absolute;
   width: 112px;
@@ -1785,5 +1825,9 @@ kbd {
   .intro-skip,
   .rotate-gate .phone {
     animation: none !important;
+  }
+  .joystick-ghost {
+    animation: none !important;
+    opacity: 0.45;
   }
 }

@@ -81,3 +81,4 @@ Milestone checklist. All milestones are complete.
 - [x] Match settings unit tests and QA coverage (custom 1-round 30 s Sunflower Spin match, persistence, gamepad setup navigation)
 - [x] Static prop batching (stage + title props merged into vertex-coloured spatial batches) with deterministic before/after pixel verification
 - [x] Adaptive-resolution guardrails: active-play-only scaling, CPU-stall/hysteresis handling, native-locked high quality
+- [x] Mobile resting joystick ghost pad (dashed bottom-left hint, hidden while dragging, reduced-motion fallback) + QA checks and screenshot

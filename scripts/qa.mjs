@@ -656,6 +656,8 @@ async function mobileRun(browser) {
   await page.waitForTimeout(600);
   check(await page.locator('.mobile-ui').isVisible(), 'mobile UI visible with ?touch=1');
   check(await page.locator('.joystick-zone').isVisible(), 'joystick zone visible');
+  check(await page.locator('.joystick-ghost').isVisible(), 'resting joystick ghost visible while idle');
+  await shot(page, 'mobile-gameplay-idle.png');
   check(await page.locator('.dash-button').isVisible(), 'DASH button visible');
   check(await page.locator('.mobile-pause-button').isVisible(), 'mobile pause button visible');
 
@@ -665,9 +667,12 @@ async function mobileRun(browser) {
   await page.mouse.move(140, 260);
   await page.mouse.down();
   await page.mouse.move(196, 260, { steps: 5 });
+  check(!(await page.locator('.joystick-ghost').isVisible()), 'resting joystick ghost hides while dragging');
   await page.waitForTimeout(800);
   await shot(page, 'mobile-gameplay.png');
   await page.mouse.up();
+  await page.waitForTimeout(120);
+  check(await page.locator('.joystick-ghost').isVisible(), 'resting joystick ghost returns after release');
   const after = await getState(page);
   check(
     Math.hypot(after.balls[0].x - x0, after.balls[0].z - z0) > 0.5,
