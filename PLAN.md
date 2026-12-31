@@ -67,19 +67,44 @@ Milestone checklist. All milestones are complete.
 - [x] Final docs (README, AGENTS, PLAN) and tuning table
 
 ## Post-milestone additions
-- [x] Gamepad support (standard mapping, dead zone, edge-triggered dash/pause, menu confirm) + unit tests
-- [x] GitHub Pages workflow (`.github/workflows/pages.yml`), data-URI favicon, README deployment notes
-- [x] QA gamepad section with a stubbed Gamepad API (116 checks, 44 screenshots)
-- [x] FPS counter toggle (title/pause buttons, F key, persisted) + longer 6 s stage-intro card
-- [x] Fullscreen prompt on touch devices, FULLSCREEN/EXIT buttons, landscape lock attempt + QA checks
-- [x] Open Graph / Twitter link-preview metadata + 1200×630 og-image.jpg; README embeds the main-menu screenshot
-- [x] Player-following 21.5 m gameplay camera with 5 m rim-inset look target
-- [x] Rendered capsule-ball favicon and PWA icons (sky badge), web app manifest, build-generated offline service worker
-- [x] Menu rework: shared Options panel (title START MATCH/HELP/OPTIONS; pause RESUME/OPTIONS/QUIT; segmented difficulty, sound, FPS, fullscreen)
-- [x] In-app INSTALL APP entry (deferred beforeinstallprompt + Android/iOS steps sheet) and menu/install QA checks
-- [x] Match Setup sheet opened by START MATCH: rounds 1–10, round time 30–180 s, arena pool toggles; persisted settings, custom stage order and per-match round ticks
-- [x] Match settings unit tests and QA coverage (custom 1-round 30 s Sunflower Spin match, persistence, gamepad setup navigation)
-- [x] Static prop batching (stage + title props merged into vertex-coloured spatial batches) with deterministic before/after pixel verification
-- [x] Adaptive-resolution guardrails: active-play-only scaling, CPU-stall/hysteresis handling, native-locked high quality
-- [x] Mobile resting joystick ghost pad (dashed bottom-left hint, hidden while dragging, reduced-motion fallback) + QA checks and screenshot
-- [x] MIT license (`LICENSE`, `package.json` license field, README License section)
+
+Changes and fixes incorporated after the initial complete version, grouped by area. All are complete.
+
+### Gameplay, physics and stages
+- [x] Solid Sunflower Spin sweeper arms: the arm velocity rule (+3 m/s outward) is forced on every overlap tick with dash cancelled, so balls cannot cross the arm line; only the sweep sound/effect event is throttled (12 ticks per ball), leaving a ~0.95 m rim lane around the arm tips.
+- [x] Counter Push ram hits launch inward across the counter at 37 m/s instead of outward; dash is cancelled, the launch clears the 30 m counter and rings out off the opposite edge, all within the 3 s KO credit window.
+- [x] Match Setup sheet opened by START MATCH: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60), arena pool toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, last selected locked), PLAY/BACK; persisted in `hamster-ball-match`, validated/normalised on load, editable only from the title, reused by REMATCH.
+- [x] Per-match stage order and clock: selected arenas repeat in canonical order, `MatchSim.roundTicksTotal` and `stageOrder.length` drive the round clock/round count, `?stage=` forces round 1 only for an unselected boot stage then continues the selected pool; `MatchSim` `setTime` clamps to the configured round length.
+- [x] Match settings unit tests and QA coverage: custom 1-round 30 s Sunflower Spin match with `ROUND 1 / 1` HUD, final-round notice, straight to match results, REMATCH reuse, reload persistence and gamepad Match Setup navigation.
+
+### Controls, camera and mobile
+- [x] Gamepad support via polling + pure `mapGamepad`: standard mapping, 0.16 dead zone, radial scaling, edge-detected buttons; left stick/D-pad movement, A/RT dash sharing the 0.12 s buffer, Start opens Match Setup / starts from it / skips intro / pauses-resumes; menus use `.pad-focus` highlight with stick repeat, A confirm and B back, and a confirm press never buffers a dash.
+- [x] Gamepad unit tests and QA section with a stubbed `navigator.getGamepads()` covering title/menu navigation, Options panel, Match Setup steppers/PLAY, pause menu, stick movement and RT dash (not verified on a physical controller).
+- [x] Solid sweeper-arm and mobile joystick wiring fix, plus the first Playwright QA review pass covering all three stages at high/low, mobile preview, overlays and docs.
+- [x] Player-following gameplay camera: fixed 21.5 m behind ball 0, look target pulled along the `edgeDistance` gradient to stay 5 m inside the rim, movement damping 6.5 s⁻¹; FOV 42°/pitch 52° and title orbit/shake unchanged.
+- [x] Touch fullscreen flow: "Play fullscreen?" prompt on the title with persisted NOT NOW, Fullscreen API request/exit/toggle helpers, landscape orientation lock attempt, FULLSCREEN / EXIT FULLSCREEN in the shared Options panel, and size/rotate-gate refresh on fullscreen change.
+- [x] Cursor auto-hide: in fullscreen active play (`playing`, not paused/help) the cursor hides after 1.5 s of pointer inactivity (`cursor-idle` class on `<html>`) and returns on pointer move/press/wheel; windowed play, menus, pause, help and results always show it.
+- [x] Mobile resting joystick ghost: dashed 112 px bottom-left ghost pad with faded 54 px knob (22 px/20 px inset, no text label), 2.4 s opacity pulse 0.36↔0.54, hidden while dragging and returning on release; static 0.45 opacity under `prefers-reduced-motion`; QA checks idle/hidden/returns plus `mobile-gameplay-idle.png`.
+
+### UI, screens and input
+- [x] Menu rework around one shared Options panel: title has START MATCH / HELP / OPTIONS, pause has RESUME / OPTIONS / QUIT TO TITLE; Options panel holds Difficulty segments EASY/NORMAL/HARD, SOUND, SHOW FPS, FULLSCREEN (when supported), INSTALL APP (when installable) and DONE; P/Esc closes Match Setup/Options/install sheet before pausing/resuming; gamepad and mouse/keyboard share the same menu path.
+- [x] FPS counter readout with toggle (F key and Options SHOW FPS, persisted in `hamster-ball-fps`), refreshed four times per second.
+- [x] Stage intro extended to 6 s (skippable after 0.2 s) and round results auto-advance at 6 s with a `SPACE or A to continue` hint.
+- [x] Audio unlock/resume hardening: AudioContext retries on pointer/touch/click/key gestures and any non-running state (suspended/interrupted); music scheduler only schedules while running and re-anchors on `statechange → running`; audio debug state exposed to telemetry.
+- [x] Counter Push help text updated for the 37 m/s inward launch.
+
+### Rendering and performance
+- [x] Fidelity-preserving static prop batching (`src/rendering/static-batch.ts`): stage and title static flat-coloured props merge into up to four angular chunks per shadow-flag bucket with baked geometry, linear vertex colours, preserved normals/shadow flags and `matrixAutoUpdate = false`; transparent overlays, textured floors, moving groups and hamster models stay separate. Shadow-pass draw calls drop from 52→8 (title), 40→10 (Pantry Press) and 171→27 (Sunflower Spin); colour pass drops where props were visible. Verified with 22 deterministic before/after canvas captures (title high/low/DPR 2, all stages high/low, DPR 2, mobile): only isolated anti-aliased edge pixels differ (≤202 of 921,600 pixels over 0.8%, mean absolute error ≤2.1e-5).
+- [x] Adaptive-resolution controller and guardrails: exponential moving average of frame time with jitter/stall filtering and hysteresis; high quality is locked at native drawing-buffer scale 1.0; low quality only downscales by 0.15 (min 0.6) after 4 s above 30 ms while visible, focused and actively playing (countdown/playing, not paused/help), ignores frames with >8 ms main-thread work and stalls >80 ms, resets on resize/fullscreen/hidden/inactive screens, steps back up by 0.1 after 2 s below 19.5 ms, and cools both timers in the 33–51 fps band.
+
+### Presentation, PWA and hosting
+- [x] GitHub Pages workflow (`.github/workflows/pages.yml`) with typecheck/tests/build and `dist/` deploy, relative `base: './'`, README deployment notes and initial favicon (later replaced by the rendered capsule-ball favicon and PWA icons).
+- [x] Open Graph / Twitter link-preview metadata with absolute canonical `og:url`/`og:image`/`twitter:image` URLs, 1200×630 `public/og-image.jpg` (refreshed after the capsule redesign and menu rework) and README embedding `docs/qa/title-high.png`.
+- [x] Hamster + gacha capsule redesign (design A): clear roster-tinted 20×12 capsule shell with centre snap seam, lip rims, snap tabs, clear pole caps and gloss highlight; hamster with round ears/pink inners, cream cheeks/muzzle, pink nose, buck teeth, whiskers, head tuft, cream belly/paws, blink/ear/tail idle motion, lean/squash-stretch and normal/wide-edge/X-KO faces.
+- [x] Rendered capsule-ball favicon and PWA icons on the sky badge: `favicon.ico` (16/32/48 PNG entries), 16/32 PNG favicons, opaque 180 apple-touch icon, 192/512 any and 512 maskable icons; `public/manifest.json` standalone/landscape with relative `id`/`start_url`/`scope`; `scripts/build-sw.mjs` post-build service worker precaches all `dist/` files with a content-hash cache name, cleans old caches, claims clients, maps navigations to cached `index.html`, and matches cache entries by URL string (Vary: Origin fix); production-only registration.
+- [x] PWA QA: favicon metadata, manifest/icons/PNG dimensions/multi-size ICO, service-worker activation/precache, zero Chromium installability errors, offline reload booting from cache and an ad-hoc mounted-subpath check.
+- [x] In-app INSTALL APP flow: `InstallManager` defers `beforeinstallprompt` and shows INSTALL APP in Options only when installable; prompt runs inside the click gesture for browsers that support it, Android/iOS browsers without the event get the browser-menu steps sheet; entry hides on acceptance/`appinstalled`/standalone display; Brave Android shortcut limitation documented as upstream issue.
+
+### Docs and license
+- [x] MIT license: `LICENSE` (Copyright (c) 2026 Edison Chong), `"license": "MIT"` in `package.json`, License section in `README.md` (`"private": true` retained to prevent npm publishing).
+- [x] Documentation audit: README, AGENTS, PLAN and `src/stages/README.md` aligned with current controls, guardrails, ghost pad, license, persistence, stage contract and counts (102 tests across 12 test files, 266 QA checks, 49 QA screenshots).
