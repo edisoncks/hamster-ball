@@ -7,6 +7,9 @@
  * failed request or any request that is not to the local preview server.
  *
  * Usage: npm run build && npm run qa
+ *   node scripts/qa.mjs --only=desktop-high,language   # run selected flows (substring match)
+ *   HB_QA_SOFTWARE=1 node scripts/qa.mjs               # allow SwiftShader (no GPU flags)
+ *   HB_QA_SCALE=0.5 node scripts/qa.mjs                # QA-only WebGL buffer scale (default 0.5)
  */
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -20,6 +23,13 @@ const PORT = 4173;
 const BASE = `http://127.0.0.1:${PORT}`;
 const STAGES = ['pantry-press', 'counter-push', 'sunflower-spin'];
 const PKG_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const QA_GL_ARGS = ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'];
+const QA_SOFTWARE = process.env.HB_QA_SOFTWARE === '1';
+const QA_SCALE = (() => {
+  const n = Number(process.env.HB_QA_SCALE);
+  return Number.isFinite(n) && n > 0 ? Math.min(1, Math.max(0.25, n)) : 0.5;
+})();
+const QA_SCALE_PARAM = `&scale=${QA_SCALE}`;
 
 mkdirSync(SHOTS, { recursive: true });
 
@@ -90,8 +100,21 @@ async function newPage(browser, label, viewport = { width: 1280, height: 720 }, 
 }
 
 async function shot(page, name) {
+  // QA pages render the 3D canvas at a reduced scale while logic runs; restore full resolution for screenshots.
+  const prevScale = await page.evaluate(() => {
+    const d = window.__hamsterBall;
+    return d && typeof d.setRenderScale === 'function' ? d.setRenderScale(1) : null;
+  });
+  if (prevScale !== null) {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+  }
   await page.screenshot({ path: path.join(SHOTS, name) });
   screenshots.push(name);
+  if (prevScale !== null) {
+    await page.evaluate((scale) => window.__hamsterBall?.setRenderScale?.(scale), prevScale);
+  }
 }
 
 async function waitGame(page) {
@@ -106,6 +129,50 @@ async function getState(page) {
 
 async function waitScreen(page, screen, timeout = 10000) {
   await page.waitForFunction((s) => window.__hamsterBall?.getDebugState().screen === s, screen, { timeout });
+}
+
+async function skipCountdown(page) {
+  await page.evaluate(() => window.__hamsterBall.skipCountdown());
+  await waitScreen(page, 'playing', 4000);
+}
+
+async function fastForward(page, seconds) {
+  return page.evaluate((s) => window.__hamsterBall.fastForward(s), seconds);
+}
+
+async function fastForwardUntil(page, predicate, maxSeconds = 3, step = 0.05, arg = null) {
+  return page.evaluate(
+    ({ src, maxSeconds: max, stride, argument }) => {
+      const pred = new Function('state', 'arg', 'return (' + src + ')(state, arg)');
+      const d = window.__hamsterBall;
+      const steps = Math.ceil(max / stride);
+      for (let i = 0; i < steps; i++) {
+        if (pred(d.getDebugState(), argument)) return true;
+        if (!d.fastForward(stride)) break;
+      }
+      return pred(d.getDebugState(), argument);
+    },
+    { src: predicate.toString(), maxSeconds, stride: step, argument: arg },
+  );
+}
+
+async function webglBackend(browser) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return { ok: false, renderer: 'unavailable' };
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        ok: true,
+        renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+      };
+    });
+  } finally {
+    await page.close();
+  }
 }
 
 async function canvasVariance(page) {
@@ -151,20 +218,26 @@ async function fastForwardToMatchResults(page) {
     const st = await getState(page);
     if (st.screen === 'matchResults') return;
     if (st.screen === 'playing') {
-      await page.evaluate(() => window.__hamsterBall.setTime(0.05));
-      await page.waitForTimeout(160);
+      await page.evaluate(() => {
+        const d = window.__hamsterBall;
+        d.setTime(0.05);
+        d.fastForward(0.1);
+      });
+      await page.waitForTimeout(60);
+    } else if (st.screen === 'countdown') {
+      await skipCountdown(page);
     } else if (st.screen === 'stageIntro') {
       if (advanced) await page.waitForTimeout(120);
       await page.keyboard.press('KeyX');
       advanced = false;
-      await page.waitForTimeout(320);
+      await waitScreen(page, 'countdown', 3000).catch(() => {});
     } else if (st.screen === 'roundResults') {
-      await page.waitForTimeout(160);
+      await page.waitForTimeout(100);
       await page.keyboard.press('Space');
       advanced = true;
-      await page.waitForTimeout(260);
-    } else {
       await page.waitForTimeout(160);
+    } else {
+      await page.waitForTimeout(100);
     }
   }
   throw new Error('fast-forward to match results timed out');
@@ -174,7 +247,7 @@ async function fastForwardToMatchResults(page) {
 async function desktopRun(browser, quality, full) {
   console.log(`\n=== Desktop flow (${quality}) ===`);
   const { context, page } = await newPage(browser, `desktop-${quality}`);
-  await page.goto(`${BASE}/?qa=1&seed=42&quality=${quality}`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=${quality}${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(800);
 
@@ -368,7 +441,7 @@ async function desktopRun(browser, quality, full) {
   await page.waitForTimeout(350);
   check(await page.locator('.countdown-overlay').isVisible(), 'countdown overlay visible');
   await shot(page, `countdown-${quality}.png`);
-  await waitScreen(page, 'playing', 12000);
+  await skipCountdown(page);
 
   const timerText = await page.textContent('.timer');
   check(/^\d+$/.test((timerText ?? '').trim()), `HUD timer shows digits (${timerText})`);
@@ -467,7 +540,8 @@ async function desktopRun(browser, quality, full) {
     await waitScreen(page, 'stageIntro');
     await page.waitForTimeout(360);
     await page.keyboard.press('KeyX');
-    await waitScreen(page, 'playing', 12000);
+    await waitScreen(page, 'countdown', 3000);
+    await skipCountdown(page);
     await fastForwardToMatchResults(page);
     await page.waitForTimeout(350);
     await page.getByRole('button', { name: 'REMATCH' }).click();
@@ -491,23 +565,22 @@ async function stageHazardKO(page, stageId, quality) {
 
     // 1. wait for the right moment in the hazard cycle (before touching!)
     if (stageId === 'pantry-press') {
-      await page.waitForFunction(
-        () => {
-          const local = window.__hamsterBall.getDebugState().playTick % 270;
+      await fastForwardUntil(
+        page,
+        (s) => {
+          const local = s.playTick % 270;
           return local > 2 && local < 38;
         },
-        null,
-        { timeout: 7000 },
+        5.2,
       );
     } else if (stageId === 'counter-push') {
-      await page.waitForFunction(
-        () => {
-          const st = window.__hamsterBall.getDebugState();
-          const local = st.playTick % 300;
-          return Math.floor(st.playTick / 300) % 2 === 0 && local > 2 && local < 22;
+      await fastForwardUntil(
+        page,
+        (s) => {
+          const local = s.playTick % 300;
+          return Math.floor(s.playTick / 300) % 2 === 0 && local > 2 && local < 22;
         },
-        null,
-        { timeout: 12000 },
+        10.2,
       );
     }
 
@@ -552,26 +625,14 @@ async function stageHazardKO(page, stageId, quality) {
       });
     }
 
-    const died = await page
-      .waitForFunction(() => !window.__hamsterBall.getDebugState().balls[0].alive, null, { timeout: 6000 })
-      .then(() => true)
-      .catch(() => false);
+    const died = await fastForwardUntil(page, (s) => !s.balls[0].alive, 3.5);
     if (died) {
       diedOk = true;
       await page.waitForTimeout(140);
       const st = await getState(page);
       credited = st.scores[1] >= scoreBefore + 1;
       if (!credited) {
-        await page
-          .waitForFunction(
-            () => {
-              const b = window.__hamsterBall.getDebugState().balls[0];
-              return b.alive && !b.invulnerable;
-            },
-            null,
-            { timeout: 7000 },
-          )
-          .catch(() => {});
+        await fastForwardUntil(page, (s) => s.balls[0].alive && !s.balls[0].invulnerable, 3.5);
       }
     }
   }
@@ -589,10 +650,12 @@ async function stageHazardKO(page, stageId, quality) {
 async function stageRun(browser, quality, stageId) {
   console.log(`\n=== Stage flow: ${stageId} (${quality}) ===`);
   const { context, page } = await newPage(browser, `stage-${stageId}-${quality}`);
-  await page.goto(`${BASE}/?qa=1&seed=42&stage=${stageId}&quality=${quality}`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&stage=${stageId}&quality=${quality}${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
-  await waitScreen(page, 'playing', 14000);
-  await page.waitForTimeout(1100);
+  await waitScreen(page, 'countdown', 5000);
+  await skipCountdown(page);
+  await fastForward(page, 0.8);
+  await page.waitForTimeout(820);
 
   const s0 = await getState(page);
   check(s0.stageId === stageId, `?stage=${stageId} boots straight into ${stageId}`);
@@ -601,17 +664,7 @@ async function stageRun(browser, quality, stageId) {
 
   // hazard KO + credit + respawn with invulnerability
   await stageHazardKO(page, stageId, quality);
-  const respawned = await page
-    .waitForFunction(
-      () => {
-        const b = window.__hamsterBall.getDebugState().balls[0];
-        return b.alive && b.invulnerable;
-      },
-      null,
-      { timeout: 7000 },
-    )
-    .then(() => true)
-    .catch(() => false);
+  const respawned = await fastForwardUntil(page, (s) => s.balls[0].alive && s.balls[0].invulnerable, 3.5);
   check(respawned, `eliminated ball respawns with invulnerability on ${stageId}`);
   await shot(page, `respawn-${stageId}-${quality}.png`);
   check((await getState(page)).stageId === stageId, `${stageId} stays loaded after the KO`);
@@ -625,10 +678,7 @@ async function stageRun(browser, quality, stageId) {
     d.teleport(2, rim[0], rim[1]);
     d.setVelocity(2, 6, 0);
   });
-  const fell = await page
-    .waitForFunction(() => !window.__hamsterBall.getDebugState().balls[2].alive, null, { timeout: 4000 })
-    .then(() => true)
-    .catch(() => false);
+  const fell = await fastForwardUntil(page, (s) => !s.balls[2].alive, 2.5);
   check(fell, `ring-out staged on ${stageId}`);
   await shot(page, `ringout-${stageId}-${quality}.png`);
   await context.close();
@@ -654,7 +704,7 @@ async function mobileRun(browser) {
       return Promise.resolve();
     };
   });
-  await page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(500);
   check(await page.locator('.fullscreen-prompt').isVisible(), 'fullscreen prompt asks on touch devices');
@@ -706,8 +756,10 @@ async function mobileRun(browser) {
   await waitScreen(page, 'stageIntro');
   await page.waitForTimeout(360);
   await page.keyboard.press('KeyX');
-  await waitScreen(page, 'playing', 14000);
-  await page.waitForTimeout(600);
+  await waitScreen(page, 'countdown', 5000);
+  await skipCountdown(page);
+  await page.waitForFunction(() => document.querySelector('.countdown-overlay')?.hidden === true, null, { timeout: 2500 });
+  await page.waitForTimeout(150);
   check(await page.locator('.mobile-ui').isVisible(), 'mobile UI visible with ?touch=1');
   check(await page.locator('.joystick-zone').isVisible(), 'joystick zone visible');
   check(await page.locator('.joystick-ghost').isVisible(), 'resting joystick ghost visible while idle');
@@ -812,7 +864,7 @@ async function mobileRun(browser) {
 
   // ?touch=0 forces the keyboard layout
   const kb = await newPage(browser, 'touch0', { width: 844, height: 390 });
-  await kb.page.goto(`${BASE}/?qa=1&seed=42&touch=0&quality=low`, { waitUntil: 'load' });
+  await kb.page.goto(`${BASE}/?qa=1&seed=42&touch=0&quality=low${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(kb.page);
   await kb.page.waitForTimeout(500);
   const st = await getState(kb.page);
@@ -845,7 +897,7 @@ async function gamepadRun(browser) {
       configurable: true,
     });
   });
-  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(500);
 
@@ -1088,7 +1140,7 @@ async function gamepadRun(browser) {
   await press(START);
   const counting = await waitScreen(page, 'countdown', 5000).then(() => true).catch(() => false);
   check(counting, 'gamepad Start skips the stage intro');
-  await waitScreen(page, 'playing', 14000);
+  if (counting) await skipCountdown(page);
   await page.waitForTimeout(600);
 
   // --- pause menu navigation ---
@@ -1157,7 +1209,7 @@ async function gamepadRun(browser) {
 async function pwaRun(browser) {
   console.log('\n=== PWA / icons ===');
   const { context, page } = await newPage(browser, 'pwa');
-  await page.goto(`${BASE}/?qa=1&seed=42`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(400);
 
@@ -1407,7 +1459,7 @@ async function pwaRun(browser) {
     { width: 844, height: 390 },
     { userAgent: ANDROID_UA },
   );
-  await androidPage.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low`, { waitUntil: 'load' });
+  await androidPage.goto(`${BASE}/?qa=1&seed=42&touch=1&quality=low${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(androidPage);
   await androidPage.waitForTimeout(450);
   const notNow = androidPage.getByRole('button', { name: 'NOT NOW' });
@@ -1438,7 +1490,7 @@ async function pwaRun(browser) {
 async function matchSetupRun(browser) {
   console.log('\n=== Match setup (custom rules) ===');
   const { context, page } = await newPage(browser, 'match-setup');
-  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(400);
 
@@ -1491,7 +1543,7 @@ async function matchSetupRun(browser) {
   check((await page.textContent('.intro-card')).includes('Sunflower Spin'), 'stage intro uses the selected arena');
   await page.keyboard.press('KeyX');
   await waitScreen(page, 'countdown');
-  await waitScreen(page, 'playing', 14000);
+  await skipCountdown(page);
   await page.waitForTimeout(250);
   const st = await getState(page);
   const timerStart = ((await page.textContent('.timer')) ?? '').trim();
@@ -1518,7 +1570,7 @@ async function matchSetupRun(browser) {
 
   await page.getByRole('button', { name: 'REMATCH' }).click();
   await waitScreen(page, 'countdown', 5000);
-  await waitScreen(page, 'playing', 12000);
+  await skipCountdown(page);
   await page.waitForTimeout(250);
   const rs = await getState(page);
   check(
@@ -1530,7 +1582,7 @@ async function matchSetupRun(browser) {
   );
 
   // settings survive a reload and repopulate the sheet
-  await page.goto(`${BASE}/?qa=1&seed=43&quality=high`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=43&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'START MATCH', exact: true }).click();
@@ -1659,7 +1711,8 @@ async function qualityRun(browser) {
   // Live quality switch from the pause menu keeps the match intact and resumes cleanly.
   await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high`, { waitUntil: 'load' });
   await waitGame(page);
-  await waitScreen(page, 'playing', 14000);
+  await waitScreen(page, 'countdown', 5000);
+  await skipCountdown(page);
   await page.waitForTimeout(250);
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(180);
@@ -1690,7 +1743,7 @@ async function qualityRun(browser) {
 async function languageRun(browser) {
   console.log('\n=== Localization + paged Options ===');
   const { context, page } = await newPage(browser, 'language', { width: 1280, height: 720 });
-  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(450);
 
@@ -1824,7 +1877,7 @@ async function languageRun(browser) {
   );
 
   // URL override wins on boot, then a manual pick clears it
-  await page.goto(`${BASE}/?qa=1&seed=42&quality=high&lang=zh`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high&lang=zh${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
   await page.waitForTimeout(420);
   st = await getState(page);
@@ -1859,9 +1912,10 @@ async function languageRun(browser) {
   await page.waitForTimeout(160);
 
   // Live language switch from pause keeps the match paused and resumes cleanly.
-  await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
-  await waitScreen(page, 'playing', 14000);
+  await waitScreen(page, 'countdown', 5000);
+  await skipCountdown(page);
   await page.waitForTimeout(250);
   await page.keyboard.press('KeyP');
   await page.waitForTimeout(180);
@@ -1907,7 +1961,7 @@ async function languageRun(browser) {
     Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh'] });
     Object.defineProperty(navigator, 'language', { get: () => 'zh-CN' });
   });
-  await zhDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await zhDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(zhDevice.page);
   await zhDevice.page.waitForTimeout(420);
   const zhSt = await getState(zhDevice.page);
@@ -1926,7 +1980,7 @@ async function languageRun(browser) {
     Object.defineProperty(navigator, 'languages', { get: () => ['fr-FR', 'fr'] });
     Object.defineProperty(navigator, 'language', { get: () => 'fr-FR' });
   });
-  await frDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await frDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(frDevice.page);
   await frDevice.page.waitForTimeout(420);
   const frSt = await getState(frDevice.page);
@@ -1941,19 +1995,42 @@ async function languageRun(browser) {
 
 // ---------------------------------------------------------------- main
 async function main() {
+  const startedAt = Date.now();
+  const onlyArg = process.argv.slice(2).find((a) => a.startsWith('--only='));
+  const onlyFilter = (onlyArg ? onlyArg.slice('--only='.length) : process.env.HB_QA_ONLY ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const wants = (name) => onlyFilter.length === 0 || onlyFilter.some((f) => name.toLowerCase().includes(f));
+  if (onlyFilter.length) console.log(`[qa] only flows matching: ${onlyFilter.join(', ')}`);
+
   await startServer();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: QA_SOFTWARE ? [] : QA_GL_ARGS });
   try {
-    await desktopRun(browser, 'high', true);
-    await desktopRun(browser, 'low', false);
-    await languageRun(browser);
-    await qualityRun(browser);
-    await matchSetupRun(browser);
-    await pwaRun(browser);
-    for (const stageId of STAGES) await stageRun(browser, 'high', stageId);
-    for (const stageId of STAGES) await stageRun(browser, 'low', stageId);
-    await mobileRun(browser);
-    await gamepadRun(browser);
+    console.log('\n=== WebGL backend ===');
+    const backend = await webglBackend(browser);
+    console.log(`  WebGL: ${backend.renderer || 'unavailable'}`);
+    if (QA_SOFTWARE) {
+      console.log('  HB_QA_SOFTWARE=1: software WebGL allowed; GPU flags disabled');
+    } else {
+      const hardware = backend.ok && !/swiftshader|llvmpipe|software/i.test(backend.renderer || '');
+      if (!hardware) console.log('  Hint: set HB_QA_SOFTWARE=1 to run QA with software WebGL.');
+      check(hardware, `Chromium WebGL uses hardware acceleration (${backend.renderer || 'unavailable'})`);
+    }
+
+    if (wants('desktop-high')) await desktopRun(browser, 'high', true);
+    if (wants('desktop-low')) await desktopRun(browser, 'low', false);
+    if (wants('language')) await languageRun(browser);
+    if (wants('quality')) await qualityRun(browser);
+    if (wants('match-setup')) await matchSetupRun(browser);
+    if (wants('pwa')) await pwaRun(browser);
+    for (const q of ['high', 'low']) {
+      for (const stageId of STAGES) {
+        if (wants(`stage-${stageId}-${q}`)) await stageRun(browser, q, stageId);
+      }
+    }
+    if (wants('mobile')) await mobileRun(browser);
+    if (wants('gamepad')) await gamepadRun(browser);
   } finally {
     await browser.close();
     stopServer();
@@ -1963,6 +2040,7 @@ async function main() {
   console.log('\n================ QA summary ================');
   console.log(`checks: ${results.length} total, ${results.length - failed.length} passed, ${failed.length} failed`);
   console.log(`screenshots: ${screenshots.length} written to docs/qa/`);
+  console.log(`duration: ${((Date.now() - startedAt) / 1000).toFixed(1)} s | QA render scale: ${QA_SCALE}`);
   if (errors.length) {
     console.error(`console/page/request errors (${errors.length}):`);
     for (const e of errors) console.error('  ' + e);

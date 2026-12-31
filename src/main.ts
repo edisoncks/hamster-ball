@@ -19,6 +19,8 @@ function boot(): void {
   const search = window.location.search;
   const params = new URLSearchParams(search);
   const qa = params.get('qa') === '1';
+  const rawScale = Number(params.get('scale'));
+  const qaScale = qa && Number.isFinite(rawScale) && rawScale > 0 ? Math.min(1, Math.max(0.25, rawScale)) : 1;
   const dev = import.meta.env.DEV;
   const touchMode = resolveTouchMode(search);
   const qualityLevel = parseQuality(search, touchMode, loadStoredQuality());
@@ -35,6 +37,7 @@ function boot(): void {
     qualityLevel,
     touchMode,
     qa,
+    qaScale,
     dev,
   });
 

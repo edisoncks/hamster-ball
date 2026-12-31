@@ -59,7 +59,7 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
   - `?quality=low|high` — force a quality preset for that load (overrides the saved choice; touch devices default to low). Changing quality in OPTIONS clears this override and saves the new choice.
   - `?lang=en|zh` — force English or Simplified Chinese for that load (overrides the saved language preference). Choosing a language in the picker clears this override and saves the choice.
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
-  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`).
+  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`). QA-only `?scale=<0.25..1>` lowers the WebGL drawing-buffer scale for fast logic runs; screenshots temporarily switch back to scale 1.
 - Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
@@ -83,7 +83,12 @@ npx tsc --noEmit    # strict typecheck
 npm test            # 119 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
+node scripts/qa.mjs --only=language,desktop-high   # run selected QA flows only
+HB_QA_SOFTWARE=1 npm run qa   # allow software WebGL when no GPU is available
+HB_QA_SCALE=1 npm run qa      # disable the QA-only low-res drawing-buffer scale
 ```
+
+QA launches Chromium with ANGLE's OpenGL/D3D12 backend (`--use-gl=angle --use-angle=gl --ignore-gpu-blocklist --enable-gpu-rasterization`) and checks at startup that WebGL is hardware accelerated; in WSL this uses the Windows GPU through D3D12. Logic flows render the 3D canvas at scale 0.5 (override with `HB_QA_SCALE`), use QA-only hooks to skip countdowns and fast-forward simulation without intermediate frames, and temporarily restore full resolution for screenshots.
 
 Tool versions are pinned exactly in `package.json` (and Node in `mise.toml`).
 
@@ -102,11 +107,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.3.0`):
+2. Bump the version and lockfile without tagging yet (current release: `1.3.1`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.3.0` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.3.1` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.3.0 -m "Hamster Ball v1.3.0"`
+   `git tag -a v1.3.1 -m "Hamster Ball v1.3.1"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.

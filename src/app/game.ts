@@ -72,6 +72,8 @@ export interface GameOptions {
   qualityLevel: QualityLevel;
   touchMode: boolean;
   qa: boolean;
+  /** QA-only drawing-buffer scale (0.25–1); ignored outside qa mode. */
+  qaScale: number;
   dev: boolean;
 }
 
@@ -105,6 +107,9 @@ export interface HamsterBallDebug {
   dash(ballId: number): boolean;
   listStages(): Array<{ id: string; name: string; blurb: string; mechanism: string }>;
   startMatch(): void;
+  setRenderScale(scale: number): number;
+  skipCountdown(): boolean;
+  fastForward(seconds: number): boolean;
 }
 
 declare global {
@@ -221,6 +226,7 @@ export class Game {
   private cursorHidden = false;
 
   private resScale = 1;
+  private qaRenderScale: number;
   private adaptive: AdaptiveResolution;
   private lastFrameWorkMs = 0;
 
@@ -236,6 +242,7 @@ export class Game {
     this.opts = options;
     this.canvas = options.canvas;
     this.quality = resolveQuality(options.qualityLevel);
+    this.qaRenderScale = options.qa ? clamp(options.qaScale, 0.25, 1) : 1;
     // High quality stays at native drawing-buffer resolution; adaptive scaling protects low quality only.
     this.adaptive = new AdaptiveResolution(this.quality.level === 'high' ? { minScale: 1, maxScale: 1 } : {});
     this.difficulty = readStoredDifficulty();
@@ -596,6 +603,7 @@ export class Game {
     if (this.quality.pixelBudget) {
       ratio = Math.min(ratio, this.quality.pixelBudget.width / cssW, this.quality.pixelBudget.height / cssH);
     }
+    ratio = Math.min(ratio, this.qaRenderScale);
     ratio = Math.max(0.25, ratio);
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(Math.max(1, Math.round(cssW * ratio)), Math.max(1, Math.round(cssH * ratio)), false);
@@ -1709,6 +1717,32 @@ export class Game {
 
   // --- debug hooks ------------------------------------------------------------------------------------------------
 
+  private debugSetRenderScale(scale: number): number {
+    const prev = this.qaRenderScale;
+    this.qaRenderScale = Number.isFinite(scale) ? clamp(scale, 0.25, 1) : 1;
+    this.applySize();
+    return prev;
+  }
+
+  /** QA-only: finish the countdown synchronously without waiting real time. */
+  private debugSkipCountdown(): boolean {
+    if (this.screen !== 'countdown' || this.paused || this.helpOpen) return false;
+    let guard = 0;
+    while (this.screen === 'countdown' && guard++ < 400) this.fixedStep(FIXED_DT);
+    return (this.screen as ScreenName) === 'playing';
+  }
+
+  /** QA-only: advance active play synchronously without rendering intermediate frames. */
+  private debugFastForward(seconds: number): boolean {
+    if ((this.screen !== 'playing' && this.screen !== 'countdown') || this.paused || this.helpOpen) return false;
+    const safeSeconds = Number.isFinite(seconds) ? clamp(seconds, 0, 30) : 0;
+    const steps = Math.round(safeSeconds / FIXED_DT);
+    for (let i = 0; i < steps && (this.screen === 'playing' || this.screen === 'countdown'); i++) {
+      this.fixedStep(FIXED_DT);
+    }
+    return true;
+  }
+
   installDebugHooks(): HamsterBallDebug {
     const debug: HamsterBallDebug = {
       getDebugState: (): HamsterBallDebugState => ({
@@ -1752,6 +1786,9 @@ export class Game {
       startMatch: () => {
         this.startMatch(this.matchStartStage, true);
       },
+      setRenderScale: (scale) => this.debugSetRenderScale(scale),
+      skipCountdown: () => this.debugSkipCountdown(),
+      fastForward: (seconds) => this.debugFastForward(seconds),
     };
     window.__hamsterBall = debug;
     return debug;

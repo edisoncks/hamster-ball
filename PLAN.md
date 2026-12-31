@@ -62,7 +62,7 @@ Milestone checklist. All milestones are complete.
 
 ## M9 — Tests, QA script, review, docs
 - [x] Vitest suites: physics, collision, scoring, match, match settings, i18n, visual quality/version, stages, AI, audio, gamepad, adaptive resolution, static batching, determinism (119 tests across 14 test files)
-- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (329 checks, 53 screenshots)
+- [x] `scripts/qa.mjs` Playwright smoke + screenshots at high and low quality (330 checks, 53 screenshots)
 - [x] Review screenshots, fix visible problems, re-run to green
 - [x] Final docs (README, AGENTS, PLAN) and tuning table
 
@@ -114,4 +114,5 @@ Changes and fixes incorporated after the initial complete version, grouped by ar
 
 ### Docs and license
 - [x] MIT license: `LICENSE` (Copyright (c) 2026 Edison Chong), `"license": "MIT"` in `package.json`, License section in `README.md` (`"private": true` retained to prevent npm publishing).
-- [x] Documentation audit: README, AGENTS, PLAN and `src/stages/README.md` aligned with current controls, quality options, version display/release steps, guardrails, ghost pad, license, persistence, stage contract and counts (currently 119 tests across 14 test files, 329 QA checks, 53 QA screenshots).
+- [x] Documentation audit: README, AGENTS, PLAN and `src/stages/README.md` aligned with current controls, quality options, version display/release steps, guardrails, ghost pad, license, persistence, stage contract and counts (currently 119 tests across 14 test files, 330 QA checks, 53 QA screenshots).
+- [x] QA acceleration (v1.3.1): Chromium runs with ANGLE/D3D12 hardware WebGL flags in WSL with a startup renderer assertion and `HB_QA_SOFTWARE=1` fallback; QA logic flows use `?qa=1&scale=0.5` (screenshots temporarily restore full scale), QA-only `setRenderScale` / `skipCountdown` / `fastForward` debug hooks remove real-time countdown and hazard waits, and `--only=<flow>` filtering supports targeted runs. Full QA time dropped from ~6 min to ~130 s with much lower average CPU.
