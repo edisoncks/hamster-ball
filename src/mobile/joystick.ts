@@ -1,4 +1,5 @@
 import { MOBILE } from '../core/config';
+import { t } from '../i18n';
 import { el } from '../ui/dom';
 
 /**
@@ -134,9 +135,9 @@ export class MobileControls {
     this.root.hidden = true;
     this.joystick = new VirtualJoystick(this.root);
 
-    this.dashBtn = el('button', 'dash-button', 'DASH') as HTMLButtonElement;
+    this.dashBtn = el('button', 'dash-button', t('mobile.dash')) as HTMLButtonElement;
     this.dashBtn.type = 'button';
-    this.dashBtn.setAttribute('aria-label', 'Dash');
+    this.dashBtn.setAttribute('aria-label', t('mobile.dashAria'));
     const ns = 'http://www.w3.org/2000/svg';
     const ring = document.createElementNS(ns, 'svg');
     ring.setAttribute('viewBox', '0 0 48 48');
@@ -169,7 +170,7 @@ export class MobileControls {
 
     this.pauseBtn = el('button', 'mobile-pause-button', 'II') as HTMLButtonElement;
     this.pauseBtn.type = 'button';
-    this.pauseBtn.setAttribute('aria-label', 'Pause');
+    this.pauseBtn.setAttribute('aria-label', t('mobile.pauseAria'));
     this.pauseBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       onPause();
@@ -201,18 +202,36 @@ export class MobileControls {
     this.dashFg.setAttribute('stroke-dashoffset', (DASH_CIRCUMFERENCE * (cd / max)).toFixed(2));
     this.dashBtn.classList.toggle('cooling', cd > 0.001);
   }
+
+  /** Refresh labels after a live language change without rebuilding the overlay. */
+  refreshLanguage(): void {
+    const label = this.dashBtn.firstChild;
+    if (label) label.textContent = t('mobile.dash');
+    this.dashBtn.setAttribute('aria-label', t('mobile.dashAria'));
+    this.pauseBtn.setAttribute('aria-label', t('mobile.pauseAria'));
+  }
 }
 
-export function createRotateGate(parent: HTMLElement): { el: HTMLElement; update(touchMode: boolean): void } {
+export function createRotateGate(parent: HTMLElement): {
+  el: HTMLElement;
+  update(touchMode: boolean): void;
+  refreshLanguage(): void;
+} {
   const gate = el('div', 'rotate-gate');
   gate.hidden = true;
   gate.appendChild(el('div', 'phone'));
-  gate.appendChild(el('h2', '', 'Rotate your device'));
-  gate.appendChild(el('p', '', 'Hamster Ball is played in landscape. Turn your phone sideways to roll.'));
+  const title = el('h2', '', t('rotate.title'));
+  const body = el('p', '', t('rotate.body'));
+  gate.appendChild(title);
+  gate.appendChild(body);
   parent.appendChild(gate);
   const update = (touchMode: boolean): void => {
     const portrait = window.innerHeight > window.innerWidth;
     gate.hidden = !(touchMode && portrait);
   };
-  return { el: gate, update };
+  const refreshLanguage = (): void => {
+    title.textContent = t('rotate.title');
+    body.textContent = t('rotate.body');
+  };
+  return { el: gate, update, refreshLanguage };
 }

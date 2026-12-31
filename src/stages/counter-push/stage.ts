@@ -1,6 +1,7 @@
 import { BALL } from '../../core/config';
 import { roundedRectSdf } from '../../core/collision';
 import { deriveSeed, RNG } from '../../core/rng';
+import { t } from '../../i18n';
 import { PALETTE } from '../../rendering/palette';
 import type { StageLike } from '../stage';
 import { CP, SPAWN_POINTS } from './config';
@@ -13,10 +14,15 @@ export function createCounterPush(seed: number): StageLike {
   const hazards = new CounterPushHazards();
   return {
     id: 'counter-push',
-    name: 'Counter Push',
-    blurb: 'A stone kitchen counter with four hydraulic piston rams.',
-    mechanism:
-      'Every 5 seconds one pair of rams punches in from the edges: first north and south, then east and west. A punch launches balls across the counter at 37 m/s. Time your dash and body-block rivals into a lane.',
+    get name() {
+      return t('stage.counterPush.name');
+    },
+    get blurb() {
+      return t('stage.counterPush.blurb');
+    },
+    get mechanism() {
+      return t('stage.counterPush.mechanism');
+    },
     accent: PALETTE.stone,
     spawnPoints: SPAWN_POINTS,
     floorContains(x: number, z: number): boolean {

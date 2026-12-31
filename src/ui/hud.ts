@@ -1,5 +1,6 @@
 import { ROSTER } from '../core/roster';
 import { BALL } from '../core/config';
+import { t } from '../i18n';
 import { clearNode, el, shapeSvg } from './dom';
 
 export interface HudState {
@@ -39,6 +40,7 @@ export class Hud {
   private toastArea: HTMLElement;
   private hintEl: HTMLElement;
   private lastTimerText = '';
+  private roundText = '';
   private lastCooldown = -1;
   private timers: number[] = [];
 
@@ -55,11 +57,11 @@ export class Hud {
 
     const timerBox = el('div', 'timer-box');
     this.timerEl = el('div', 'timer', '60');
-    this.timerEl.setAttribute('aria-label', 'Round timer');
+    this.timerEl.setAttribute('aria-label', t('hud.timerAria'));
     timerBox.appendChild(this.timerEl);
     const sub = el('div', 'hud-sub');
-    this.roundEl = el('span', 'chip round-chip', 'ROUND 1 / 6');
-    this.stageEl = el('span', 'chip stage-chip', 'Pantry Press');
+    this.roundEl = el('span', 'chip round-chip', t('hud.round', { round: 1, total: 6 }));
+    this.stageEl = el('span', 'chip stage-chip', t('stage.pantryPress.name'));
     sub.appendChild(this.roundEl);
     sub.appendChild(this.stageEl);
     timerBox.appendChild(sub);
@@ -96,7 +98,7 @@ export class Hud {
         iconWrap.appendChild(ring);
         this.dashFg = fg;
         this.dashRingWrap = iconWrap;
-        iconWrap.title = 'Dash cooldown';
+        iconWrap.title = t('hud.dashCooldown');
       }
       card.appendChild(iconWrap);
 
@@ -119,10 +121,18 @@ export class Hud {
     this.toastArea = el('div', 'toast-area');
     this.root.appendChild(this.toastArea);
 
-    this.hintEl = el('div', 'controls-hint', 'WASD / Arrows move · SPACE dash · P pause · H help');
+    this.hintEl = el('div', 'controls-hint', t('hud.hint'));
     this.root.appendChild(this.hintEl);
 
     parent.appendChild(this.root);
+  }
+
+  /** Refresh static labels after a live language change. */
+  refreshLanguage(): void {
+    this.timerEl.setAttribute('aria-label', t('hud.timerAria'));
+    this.hintEl.textContent = t('hud.hint');
+    for (const card of this.cards) card.iconWrap.title = t('hud.dashCooldown');
+    this.roundText = '';
   }
 
   show(): void {
@@ -149,8 +159,11 @@ export class Hud {
       this.timerEl.textContent = timerText;
       this.timerEl.classList.toggle('urgent', state.timeLeft <= 10);
     }
-    const roundText = `ROUND ${state.roundIndex + 1} / ${state.roundsTotal}`;
-    if (this.roundEl.textContent !== roundText) this.roundEl.textContent = roundText;
+    const roundText = t('hud.round', { round: state.roundIndex + 1, total: state.roundsTotal });
+    if (this.roundEl.textContent !== roundText || this.roundText !== roundText) {
+      this.roundText = roundText;
+      this.roundEl.textContent = roundText;
+    }
     if (this.stageEl.textContent !== state.stageName) {
       this.stageEl.textContent = state.stageName;
       this.stageEl.style.setProperty('--stage-accent', state.stageAccent);

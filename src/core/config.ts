@@ -93,6 +93,7 @@ export const STORAGE_KEYS = {
   fullscreenAsk: 'hamster-ball-fullscreen-ask',
   matchSettings: 'hamster-ball-match',
   quality: 'hamster-ball-quality',
+  language: 'hamster-ball-lang',
 } as const;
 
 export const CAMERA = {

@@ -215,15 +215,18 @@ async function desktopRun(browser, quality, full) {
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
   check(await page.locator('.options-overlay').isVisible(), 'OPTIONS opens the options panel');
+  const pageName0 = ((await page.textContent('.page-current')) ?? '').trim();
+  check(
+    pageName0 === 'Gameplay' && (await page.locator('.options-overlay .page-arrow').count()) === 2,
+    `options panel opens on Gameplay with prev/next arrows (${pageName0})`,
+  );
+  check(
+    (((await page.textContent('.options-overlay .value-btn')) ?? '').includes('Auto (English)')),
+    'language selector defaults to Auto (English)',
+  );
   const segCount = await page.locator('.options-overlay .seg-btn[data-difficulty]').count();
   const activeDiff = (await page.locator('.options-overlay .seg-btn[data-difficulty].on').textContent()) ?? '';
   check(segCount === 3 && activeDiff === 'NORMAL', `options panel shows 3 difficulty segments with NORMAL active (${activeDiff})`);
-  const qualitySegs = await page.locator('.options-overlay .seg-btn[data-quality]').count();
-  const activeQuality = (await page.locator('.options-overlay .seg-btn[data-quality].on').textContent()) ?? '';
-  check(
-    qualitySegs === 2 && activeQuality === quality.toUpperCase(),
-    `options panel shows 2 quality segments with ${quality.toUpperCase()} active (${activeQuality})`,
-  );
   const installBtn = page.locator('.options-overlay .btn.install');
   check(await installBtn.isHidden(), 'INSTALL APP stays hidden when the browser offers no install prompt');
 
@@ -250,6 +253,20 @@ async function desktopRun(browser, quality, full) {
       (await normalBtn.getAttribute('aria-pressed')) === 'true' &&
       (await hardBtn.getAttribute('aria-pressed')) === 'false',
     'difficulty segment switches back to NORMAL',
+  );
+
+  // switch to the Display & Audio page for quality, sound and FPS settings
+  await page.getByRole('button', { name: 'Next options page' }).click();
+  await page.waitForTimeout(140);
+  const pageName1 = ((await page.textContent('.page-current')) ?? '').trim();
+  const qualitySegs = await page.locator('.options-overlay .seg-btn[data-quality]').count();
+  const activeQuality = (await page.locator('.options-overlay .seg-btn[data-quality].on').textContent()) ?? '';
+  check(
+    pageName1 === 'Display & Audio' &&
+      qualitySegs === 2 &&
+      activeQuality === quality.toUpperCase() &&
+      (await page.locator('.options-overlay .seg-btn[data-quality]').first().isVisible()),
+    `next page shows Display & Audio with 2 quality segments and ${quality.toUpperCase()} active (${activeQuality})`,
   );
 
   // sound selector + persistence
@@ -653,6 +670,14 @@ async function mobileRun(browser) {
   check(!(await page.locator('.fullscreen-prompt').isVisible()), 'fullscreen prompt stays dismissed after reload');
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
+  const mobileOptFit = await page.evaluate(() => {
+    const el = document.querySelector('.options-panel');
+    return { h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, vh: innerHeight };
+  });
+  check(
+    mobileOptFit.sh <= mobileOptFit.ch + 1 && mobileOptFit.h <= mobileOptFit.vh,
+    `options panel fits without scrolling on 844×390 (${mobileOptFit.h}/${mobileOptFit.vh} px)`,
+  );
   const optFsBtn = page.locator('.options-overlay').getByRole('button', { name: 'FULLSCREEN' });
   check(await optFsBtn.isVisible(), 'title has a FULLSCREEN button in the options panel');
   await optFsBtn.click();
@@ -871,7 +896,24 @@ async function gamepadRun(browser) {
   await press(A);
   await page.waitForTimeout(200);
   check(await page.locator('.options-overlay').isVisible(), 'OPTIONS reopens from the title');
-  // visible buttons: EASY, NORMAL, HARD, HIGH, LOW, Sound ON/OFF, Show FPS ON/OFF, FULLSCREEN, DONE
+  // Gameplay page visible buttons: prev arrow, next arrow, EASY, NORMAL, HARD, Language, FULLSCREEN, DONE
+  await press(D_RIGHT); // next-page arrow
+  check((await focusText()) === '→', `d-pad reaches the next-page arrow (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(180);
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Display & Audio' &&
+      (await focusText()) === '→',
+    'A on the next-page arrow switches to Display & Audio and keeps focus on the arrow',
+  );
+  await press(A);
+  await page.waitForTimeout(180);
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Gameplay' &&
+      (await focusText()) === '→',
+    'the arrow cycles back to Gameplay',
+  );
+  await press(D_RIGHT); // EASY
   await press(D_RIGHT); // NORMAL
   check((await focusText()) === 'NORMAL', `d-pad highlights NORMAL difficulty (${await focusText()})`);
   await press(D_RIGHT); // HARD
@@ -890,6 +932,53 @@ async function gamepadRun(browser) {
     'A switches difficulty back to NORMAL',
   );
   await press(D_RIGHT); // HARD
+  await press(D_RIGHT); // Language value button
+  check(
+    ((await focusText()) ?? '').includes('Auto (English)'),
+    `d-pad reaches the Language value button (${await focusText()})`,
+  );
+  await press(A); // open picker
+  await page.waitForTimeout(180);
+  check(await page.locator('.language-picker-overlay').isVisible(), 'A opens the language picker');
+  await press(B);
+  await page.waitForTimeout(180);
+  check(
+    !(await page.locator('.language-picker-overlay').isVisible()) &&
+      (await page.locator('.options-overlay').isVisible()),
+    'B closes the language picker back to Options',
+  );
+  // Reopen the picker (next arrow, EASY, NORMAL, HARD, Language) and pick English explicitly.
+  for (let i = 0; i < 5; i++) await press(D_RIGHT);
+  check(
+    ((await focusText()) ?? '').includes('Auto (English)'),
+    `d-pad returns to the Language value button (${await focusText()})`,
+  );
+  await press(A);
+  await page.waitForTimeout(180);
+  await press(D_RIGHT); // picker: Auto -> English
+  check(
+    ((await focusText()) ?? '').includes('English'),
+    `d-pad reaches English in the language picker (${await focusText()})`,
+  );
+  await press(A);
+  await page.waitForTimeout(220);
+  check(
+    (await page.evaluate(() => localStorage.getItem('hamster-ball-lang'))) === 'en' &&
+      !(await page.locator('.language-picker-overlay').isVisible()) &&
+      (await page.locator('.options-overlay').isVisible()) &&
+      ((await page.textContent('.page-current')) ?? '').trim() === 'Gameplay',
+    'A selects English in the picker and rebuilds Options in place',
+  );
+
+  // Switch to Display & Audio and walk HIGH/LOW, Sound, Show FPS, FULLSCREEN, DONE.
+  await press(D_RIGHT); // next arrow
+  await press(A);
+  await page.waitForTimeout(180);
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Display & Audio' &&
+      (await focusText()) === '→',
+    'gamepad switches to the Display & Audio page',
+  );
   await press(D_RIGHT); // HIGH
   check((await focusText()) === 'HIGH', `d-pad reaches HIGH quality (${await focusText()})`);
   await press(D_RIGHT); // LOW
@@ -949,6 +1038,27 @@ async function gamepadRun(browser) {
   await press(A);
   await page.waitForTimeout(200);
   check(!(await page.locator('.options-overlay').isVisible()), 'A on DONE closes the options panel');
+
+  // Title globe button is reachable after the three main menu buttons and opens the picker directly.
+  await press(D_RIGHT); // HELP
+  await press(D_RIGHT); // OPTIONS
+  await press(D_RIGHT); // title language button
+  check((await focusText()) === 'English', `d-pad reaches the title language button (${await focusText()})`);
+  await press(A);
+  await page.waitForTimeout(180);
+  check(
+    (await page.locator('.language-picker-overlay').isVisible()) &&
+      !(await page.locator('.options-overlay').isVisible()),
+    'A opens the language picker directly from the title',
+  );
+  await press(B);
+  await page.waitForTimeout(180);
+  check(
+    !(await page.locator('.language-picker-overlay').isVisible()) &&
+      !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.title-screen').isVisible()),
+    'B closes the title language picker back to the title',
+  );
   await press(A);
   await page.waitForTimeout(200);
   check(await page.locator('.match-setup-overlay').isVisible(), 'gamepad A on START MATCH opens Match Setup');
@@ -1223,13 +1333,24 @@ async function pwaRun(browser) {
   await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
   const optionsText = ((await page.locator('.options-overlay').textContent()) ?? '').trim();
+  const pwaPage0 = ((await page.textContent('.page-current')) ?? '').trim();
   check(
     (await page.locator('.options-overlay').isVisible()) &&
+      pwaPage0 === 'Gameplay' &&
       optionsText.includes('Difficulty') &&
-      optionsText.includes('Quality') &&
-      optionsText.includes('Sound') &&
-      optionsText.includes('Show FPS'),
-    'OPTIONS opens the panel with difficulty, quality, sound and FPS selectors',
+      optionsText.includes('Language'),
+    'OPTIONS opens on the Gameplay page with difficulty and language selectors',
+  );
+  await page.getByRole('button', { name: 'Next options page' }).click();
+  await page.waitForTimeout(140);
+  const displayText = ((await page.locator('.options-overlay').textContent()) ?? '').trim();
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Display & Audio' &&
+      displayText.includes('Quality') &&
+      displayText.includes('Sound') &&
+      displayText.includes('Show FPS') &&
+      (await page.locator('.options-overlay .seg-btn[data-quality]').first().isVisible()),
+    'Display & Audio page holds quality, sound and FPS selectors',
   );
   const installBtn = page.locator('.options-overlay .btn.install');
   check(await installBtn.isHidden(), 'INSTALL APP stays hidden until the browser offers install');
@@ -1347,10 +1468,10 @@ async function matchSetupRun(browser) {
   );
 
   // arena toggles down to one; the last arena locks
-  await page.locator('.arena-chip', { hasText: 'PANTRY PRESS' }).click();
-  await page.locator('.arena-chip', { hasText: 'COUNTER PUSH' }).click();
+  await page.locator('.arena-chip[data-stage="pantry-press"]').click();
+  await page.locator('.arena-chip[data-stage="counter-push"]').click();
   await page.waitForTimeout(160);
-  const sunflower = page.locator('.arena-chip', { hasText: 'SUNFLOWER SPIN' });
+  const sunflower = page.locator('.arena-chip[data-stage="sunflower-spin"]');
   check(
     (await page.locator('.arena-chip.on').count()) === 1 &&
       (await sunflower.getAttribute('aria-pressed')) === 'true' &&
@@ -1418,7 +1539,7 @@ async function matchSetupRun(browser) {
     (await page.textContent('.rounds-value')) === '1' &&
       (await page.textContent('.round-time-value')) === '30 s' &&
       (await page.locator('.arena-chip.on').count()) === 1 &&
-      (await page.locator('.arena-chip', { hasText: 'SUNFLOWER SPIN' }).getAttribute('aria-pressed')) === 'true',
+      (await page.locator('.arena-chip[data-stage="sunflower-spin"]').getAttribute('aria-pressed')) === 'true',
     'saved match settings reload into Match Setup',
   );
   await context.close();
@@ -1436,6 +1557,8 @@ async function qualityRun(browser) {
   const openOptions = async () => {
     await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
     await page.waitForTimeout(180);
+    await page.getByRole('button', { name: 'Next options page' }).click();
+    await page.waitForTimeout(140);
   };
   const closeOptions = async () => {
     await page.getByRole('button', { name: 'DONE' }).click();
@@ -1542,6 +1665,8 @@ async function qualityRun(browser) {
   await page.waitForTimeout(180);
   await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
   await page.waitForTimeout(180);
+  await page.getByRole('button', { name: 'Next options page' }).click();
+  await page.waitForTimeout(140);
   await qBtn('LOW').click();
   await page.waitForTimeout(500);
   const pausedLow = await getState(page);
@@ -1561,6 +1686,259 @@ async function qualityRun(browser) {
   await context.close();
 }
 
+// ---------------------------------------------------------------- localization + paged options
+async function languageRun(browser) {
+  console.log('\n=== Localization + paged Options ===');
+  const { context, page } = await newPage(browser, 'language', { width: 1280, height: 720 });
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(450);
+
+  let st = await getState(page);
+  check(
+    st.languagePreference === 'auto' &&
+      st.locale === 'en' &&
+      (await page.evaluate(() => document.documentElement.lang)) === 'en' &&
+      ((await page.textContent('.title-lang-btn')) ?? '').trim() === 'English',
+    'fresh English device defaults to Auto and shows English on the title globe button',
+  );
+
+  await page.getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(160);
+  const panelFit = await page.evaluate(() => {
+    const el = document.querySelector('.options-panel');
+    return { h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, vh: innerHeight };
+  });
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Gameplay' &&
+      ((await page.textContent('.options-overlay .value-btn')) ?? '').includes('Auto (English)') &&
+      panelFit.sh <= panelFit.ch + 1 &&
+      panelFit.h <= panelFit.vh,
+    `Options opens on Gameplay as single-column rows that fit without scrolling (${panelFit.h}/${panelFit.vh} px)`,
+  );
+
+  // arrow page switcher
+  const arrows = page.locator('.options-overlay .page-arrow');
+  check((await arrows.count()) === 2, 'Options uses a pair of arrow buttons instead of tab headers');
+  await arrows.last().click();
+  await page.waitForTimeout(140);
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Display & Audio' &&
+      (await page.locator('.options-overlay .seg-btn[data-quality]').first().isVisible()) &&
+      !(await page.locator('.options-overlay .seg-btn[data-difficulty]').first().isVisible()),
+    'next arrow shows Display & Audio and hides Gameplay rows',
+  );
+  await arrows.first().click();
+  await page.waitForTimeout(140);
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Gameplay' &&
+      (await page.locator('.options-overlay .seg-btn[data-difficulty]').first().isVisible()),
+    'previous arrow returns to Gameplay',
+  );
+
+  // picker opens from Options language row
+  await page.locator('.options-overlay .value-btn').click();
+  await page.waitForTimeout(120);
+  const pickerButtons = await page.locator('.language-picker-overlay .lang-btn').allTextContents();
+  check(
+    (await page.locator('.language-picker-overlay').isVisible()) &&
+      (await page.locator('.language-picker-overlay .lang-btn.on').getAttribute('data-lang')) === 'auto' &&
+      pickerButtons.some((t) => t.includes('Auto (English)')) &&
+      pickerButtons.some((t) => t.includes('English')) &&
+      pickerButtons.some((t) => t.includes('简体中文')) &&
+      (await getState(page)).languagePickerOpen,
+    'Language row opens the picker with Auto (English), English and 简体中文',
+  );
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="zh"]').click();
+  await page.waitForTimeout(260);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'zh' &&
+      st.locale === 'zh' &&
+      (await page.evaluate(() => document.documentElement.lang)) === 'zh-CN' &&
+      ((await page.locator('.options-overlay h2').textContent()) ?? '').trim() === '选项' &&
+      ((await page.textContent('.page-current')) ?? '').trim() === '玩法' &&
+      ((await page.textContent('.options-overlay .value-btn')) ?? '').trim().includes('简体中文') &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-lang'))) === 'zh' &&
+      (await page.locator('.options-overlay').isVisible()) &&
+      !(await page.locator('.language-picker-overlay').isVisible()),
+    'choosing 简体中文 switches the whole Options panel live, closes the picker and persists zh',
+  );
+  await shot(page, 'options-language-zh.png');
+  await page.locator('.options-overlay .panel-actions .btn.primary').click();
+  await page.waitForTimeout(180);
+  const zhMenu = (await page.locator('.title-screen .menu-buttons .btn').allTextContents()).map((t) => t.trim());
+  check(
+    zhMenu.join(',') === '开始比赛,帮助,选项' &&
+      ((await page.locator('.tagline').textContent()) ?? '').includes('仓鼠') &&
+      ((await page.textContent('.title-lang-btn')) ?? '').trim() === '简体中文',
+    'title menu, tagline and globe button are localized after switching to Chinese',
+  );
+
+  // globe button on the title opens the picker directly, without entering Options
+  await page.locator('.title-lang-btn').click();
+  await page.waitForTimeout(120);
+  const zhPickerLabels = await page.locator('.language-picker-overlay .lang-btn').allTextContents();
+  check(
+    (await page.locator('.language-picker-overlay').isVisible()) &&
+      !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.language-picker-overlay .lang-btn.on').getAttribute('data-lang')) === 'zh' &&
+      zhPickerLabels.some((t) => t.includes('自动（English）')),
+    'title globe button opens the language picker directly and Auto resolves the English device',
+  );
+  await shot(page, 'language-picker-zh.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(120);
+  check(
+    !(await page.locator('.language-picker-overlay').isVisible()) &&
+      !(await page.locator('.options-overlay').isVisible()),
+    'Escape closes the language picker opened from the title',
+  );
+
+  // reload persistence
+  await page.reload({ waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(420);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'zh' &&
+      st.locale === 'zh' &&
+      (await page.evaluate(() => document.documentElement.lang)) === 'zh-CN' &&
+      ((await page.locator('.title-screen .menu-buttons .btn').first().textContent()) ?? '').trim() === '开始比赛',
+    'saved Chinese preference persists across reload',
+  );
+
+  // Auto returns to following the device language (English) and persists auto
+  await page.locator('.title-lang-btn').click();
+  await page.waitForTimeout(120);
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="auto"]').click();
+  await page.waitForTimeout(260);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'auto' &&
+      st.locale === 'en' &&
+      (await page.evaluate(() => document.documentElement.lang)) === 'en' &&
+      ((await page.locator('.title-screen .menu-buttons .btn').first().textContent()) ?? '').trim() === 'START MATCH' &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-lang'))) === 'auto',
+    'choosing Auto follows the English device and persists auto',
+  );
+
+  // URL override wins on boot, then a manual pick clears it
+  await page.goto(`${BASE}/?qa=1&seed=42&quality=high&lang=zh`, { waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(420);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'zh' &&
+      st.locale === 'zh' &&
+      new URL(page.url()).searchParams.get('lang') === 'zh' &&
+      ((await page.locator('.title-screen .menu-buttons .btn').first().textContent()) ?? '').trim() === '开始比赛',
+    '?lang=zh overrides the saved Auto preference on boot',
+  );
+  await page.locator('.title-screen .menu-buttons .btn').nth(2).click(); // 选项
+  await page.waitForTimeout(160);
+  await page.locator('.options-overlay .value-btn').click();
+  await page.waitForTimeout(120);
+  check(
+    (await page.locator('.language-picker-overlay .lang-btn.on').getAttribute('data-lang')) === 'zh' &&
+      (await page.locator('.language-picker-overlay .lang-btn[data-lang="auto"]').textContent()).includes('自动（English）'),
+    'URL override shows 简体中文 active and Auto still resolves the English device',
+  );
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="auto"]').click();
+  await page.waitForTimeout(260);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'auto' &&
+      st.locale === 'en' &&
+      !new URL(page.url()).searchParams.has('lang') &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-lang'))) === 'auto' &&
+      ((await page.locator('.options-overlay h2').textContent()) ?? '').trim() === 'OPTIONS',
+    'choosing Auto clears the ?lang= override and saves auto',
+  );
+  await page.locator('.options-overlay .panel-actions .btn.primary').click();
+  await page.waitForTimeout(160);
+
+  // Live language switch from pause keeps the match paused and resumes cleanly.
+  await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high`, { waitUntil: 'load' });
+  await waitGame(page);
+  await waitScreen(page, 'playing', 14000);
+  await page.waitForTimeout(250);
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(180);
+  await page.locator('.pause-buttons').getByRole('button', { name: 'OPTIONS', exact: true }).click();
+  await page.waitForTimeout(180);
+  await page.locator('.options-overlay .value-btn').click();
+  await page.waitForTimeout(120);
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="zh"]').click();
+  await page.waitForTimeout(280);
+  const pausedZh = await getState(page);
+  const roundChip = ((await page.textContent('.round-chip')) ?? '').trim();
+  check(
+    pausedZh.paused &&
+      pausedZh.screen === 'playing' &&
+      pausedZh.locale === 'zh' &&
+      (await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.pause-overlay').isVisible()) &&
+      ((await page.textContent('.options-overlay .panel-actions .btn.primary')) ?? '').trim() === '完成' &&
+      roundChip.includes('回合'),
+    `switching language from pause keeps the match paused with rebuilt HUD/Options (${roundChip})`,
+  );
+  await page.locator('.options-overlay .panel-actions .btn.primary').click();
+  await page.waitForTimeout(160);
+  const pausedAfterClose = await getState(page);
+  check(
+    pausedAfterClose.paused &&
+      !(await page.locator('.options-overlay').isVisible()) &&
+      (await page.locator('.pause-overlay').isVisible()),
+    'closing Options returns to the paused overlay',
+  );
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(420);
+  const resumedZh = await getState(page);
+  check(
+    !resumedZh.paused && resumedZh.tick > pausedZh.tick,
+    'match resumes cleanly after the live language switch',
+  );
+  await context.close();
+
+  // Device locale zh-CN on a fresh profile resolves Auto to Chinese.
+  const zhDevice = await newPage(browser, 'language-zh-device', { width: 1280, height: 720 }, { locale: 'zh-CN' });
+  await zhDevice.page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['zh-CN', 'zh'] });
+    Object.defineProperty(navigator, 'language', { get: () => 'zh-CN' });
+  });
+  await zhDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await waitGame(zhDevice.page);
+  await zhDevice.page.waitForTimeout(420);
+  const zhSt = await getState(zhDevice.page);
+  check(
+    zhSt.languagePreference === 'auto' &&
+      zhSt.locale === 'zh' &&
+      (await zhDevice.page.evaluate(() => document.documentElement.lang)) === 'zh-CN' &&
+      ((await zhDevice.page.textContent('.title-lang-btn')) ?? '').trim() === '简体中文',
+    'Auto follows a zh-CN device locale on a fresh profile',
+  );
+  await zhDevice.context.close();
+
+  // Unsupported device locale falls back to English for Auto.
+  const frDevice = await newPage(browser, 'language-fr-device', { width: 1280, height: 720 }, { locale: 'fr-FR' });
+  await frDevice.page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['fr-FR', 'fr'] });
+    Object.defineProperty(navigator, 'language', { get: () => 'fr-FR' });
+  });
+  await frDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high`, { waitUntil: 'load' });
+  await waitGame(frDevice.page);
+  await frDevice.page.waitForTimeout(420);
+  const frSt = await getState(frDevice.page);
+  check(
+    frSt.languagePreference === 'auto' &&
+      frSt.locale === 'en' &&
+      (await frDevice.page.evaluate(() => document.documentElement.lang)) === 'en',
+    'Auto falls back to English for an unsupported device locale',
+  );
+  await frDevice.context.close();
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   await startServer();
@@ -1568,6 +1946,7 @@ async function main() {
   try {
     await desktopRun(browser, 'high', true);
     await desktopRun(browser, 'low', false);
+    await languageRun(browser);
     await qualityRun(browser);
     await matchSetupRun(browser);
     await pwaRun(browser);

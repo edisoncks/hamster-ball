@@ -1,4 +1,5 @@
 import { deriveSeed, RNG } from '../../core/rng';
+import { t } from '../../i18n';
 import { PALETTE } from '../../rendering/palette';
 import type { StageLike } from '../stage';
 import { SPAWN_POINTS, SS } from './config';
@@ -10,10 +11,15 @@ export function createSunflowerSpin(seed: number): StageLike {
   const hazards = new SunflowerSpinHazards();
   return {
     id: 'sunflower-spin',
-    name: 'Sunflower Spin',
-    blurb: 'A sunflower turntable that never stops turning.',
-    mechanism:
-      'The floor spins and drags your ball along with it. Two sweeper arms circle the hub at speed, shoving anything they touch outward. Ride the spin, mind the arms.',
+    get name() {
+      return t('stage.sunflowerSpin.name');
+    },
+    get blurb() {
+      return t('stage.sunflowerSpin.blurb');
+    },
+    get mechanism() {
+      return t('stage.sunflowerSpin.mechanism');
+    },
     accent: PALETTE.sunflower,
     spawnPoints: SPAWN_POINTS,
     floorContains(x: number, z: number): boolean {

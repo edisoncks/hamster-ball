@@ -1,4 +1,5 @@
 import { deriveSeed, RNG } from '../../core/rng';
+import { t } from '../../i18n';
 import { PALETTE } from '../../rendering/palette';
 import type { StageLike } from '../stage';
 import { PP, SPAWN_POINTS } from './config';
@@ -10,10 +11,15 @@ export function createPantryPress(seed: number): StageLike {
   const hazards = new PantryPressHazards(rng);
   return {
     id: 'pantry-press',
-    name: 'Pantry Press',
-    blurb: 'A chopping-block table with a mean streak.',
-    mechanism:
-      'Rolling pins slam down on three marked zones every 4.5 seconds. Watch the red ring and the growing shadow, then be somewhere else.',
+    get name() {
+      return t('stage.pantryPress.name');
+    },
+    get blurb() {
+      return t('stage.pantryPress.blurb');
+    },
+    get mechanism() {
+      return t('stage.pantryPress.mechanism');
+    },
     accent: PALETTE.terracotta,
     spawnPoints: SPAWN_POINTS,
     floorContains(x: number, z: number): boolean {

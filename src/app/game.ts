@@ -41,13 +41,23 @@ import {
 } from '../mobile/fullscreen';
 import { InstallManager } from '../mobile/install';
 import { createRotateGate, MobileControls } from '../mobile/joystick';
+import {
+  loadStoredLanguage,
+  resolveLanguageState,
+  resolveLocale,
+  saveStoredLanguage,
+  setLocale,
+  t,
+  type LanguagePreference,
+  type Locale,
+} from '../i18n';
 import { CameraRig, type CameraBall } from '../rendering/camera';
 import { Effects } from '../rendering/effects';
 import { createEnvironment, type EnvironmentRig } from '../rendering/environment';
 import { PALETTE } from '../rendering/palette';
 import { MatchSim, type SimEvent, type SimDebugState } from '../round/sim';
 import { listStages } from '../stages/registry';
-import type { HazardKind } from '../ui/screens';
+import type { HazardKind, ScreenCallbacks } from '../ui/screens';
 import { Hud } from '../ui/hud';
 import { Screens } from '../ui/screens';
 import { TitleScene } from './title-scene';
@@ -81,6 +91,9 @@ export interface HamsterBallDebugState extends SimDebugState {
   roundLength: number;
   setupOpen: boolean;
   matchSettings: MatchSettings;
+  languagePreference: LanguagePreference;
+  locale: Locale;
+  languagePickerOpen: boolean;
 }
 
 export interface HamsterBallDebug {
@@ -162,10 +175,14 @@ export class Game {
   private readonly player: PlayerController;
   private readonly audio = new AudioEngine();
   private readonly install: InstallManager;
-  private readonly screens: Screens;
+  private screens: Screens;
   private readonly hud: Hud;
   private readonly mobile: MobileControls | null = null;
-  private readonly rotateGate: { el: HTMLElement; update(touchMode: boolean): void };
+  private readonly rotateGate: {
+    el: HTMLElement;
+    update(touchMode: boolean): void;
+    refreshLanguage(): void;
+  };
   private readonly telemetryEl: HTMLElement;
 
   private readonly models: HamsterBallModel[] = [];
@@ -207,6 +224,8 @@ export class Game {
   private adaptive: AdaptiveResolution;
   private lastFrameWorkMs = 0;
 
+  private languagePreference: LanguagePreference;
+  private locale: Locale;
   private readonly reducedMotion: boolean;
   private readonly fullscreenSupported: boolean;
   private readonly stopFullscreenWatch: () => void;
@@ -227,6 +246,15 @@ export class Game {
     this.matchStartStage = this.bootStageOverride ?? buildStageOrder(this.matchSettings)[0] ?? DEFAULT_STAGE_ID;
     this.reducedMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const initialLanguage = resolveLanguageState(
+      window.location.search,
+      loadStoredLanguage(),
+      this.browserLanguages(),
+    );
+    this.languagePreference = initialLanguage.preference;
+    this.locale = initialLanguage.locale;
+    setLocale(this.locale);
 
     // --- renderer ------------------------------------------------------------
     this.renderer = this.createRenderer(this.canvas);
@@ -267,77 +295,12 @@ export class Game {
 
     // --- UI -----------------------------------------------------------------------
     this.install = new InstallManager(() => this.syncInstallUi());
-    const callbacks = {
-      onStart: () => {
-        this.unlockAudio();
-        this.audio.click();
-        this.startMatch(this.matchStartStage, false);
-      },
-      onSetupOpen: () => {
-        this.unlockAudio();
-        this.audio.click();
-        this.openMatchSetup();
-      },
-      onSetupClose: () => {
-        this.audio.click();
-        this.closeMatchSetup();
-      },
-      onRoundsChange: (delta: number) => this.adjustRounds(delta),
-      onRoundLengthChange: (delta: number) => this.adjustRoundLength(delta),
-      onStageToggle: (stage: StageId) => this.toggleStage(stage),
-      onDifficultySelect: (d: Difficulty) => this.selectDifficulty(d),
-      onQualitySelect: (q: QualityLevel) => this.selectQuality(q),
-      onOptions: () => {
-        this.unlockAudio();
-        this.audio.click();
-        this.openOptions();
-      },
-      onOptionsClose: () => {
-        this.audio.click();
-        this.closeOptions();
-      },
-      onInstall: () => {
-        this.unlockAudio();
-        this.audio.click();
-        void this.handleInstallClick();
-      },
-      onInstallHelpClose: () => {
-        this.audio.click();
-        this.closeInstallHelp();
-      },
-      onHelp: () => this.toggleHelp(),
-      onSoundSelect: (on: boolean) => this.setSoundOn(on),
-      onFpsSelect: (on: boolean) => this.setFpsOn(on),
-      onFullscreen: () => {
-        void this.handleFullscreenButton();
-      },
-      onFullscreenDismiss: () => this.dismissFullscreenPrompt(),
-      onResume: () => this.togglePause(),
-      onQuitToTitle: () => {
-        this.audio.click();
-        this.quitToTitle();
-      },
-      onRematch: () => {
-        this.audio.click();
-        this.screens.hideMatchResults();
-        this.startMatch(this.matchStartStage, true);
-      },
-      onTitle: () => {
-        this.audio.click();
-        this.quitToTitle();
-      },
-      onCloseHelp: () => this.closeHelp(),
-      onIntroSkip: () => this.skipStageIntro(),
-      onResultsAdvance: () => this.advanceFromRoundResults(),
-    };
-    this.screens = new Screens(options.uiRoot, callbacks);
-    this.screens.setMatchSettings(this.matchSettings);
-    this.screens.setDifficultyLabel(this.difficulty);
-    this.screens.setQualityLabel(this.quality.level);
-    this.screens.setMuted(this.audio.muted);
-    this.screens.setFpsLabel(this.showFps);
-    this.screens.setFullscreenAvailable(this.fullscreenSupported);
-    this.screens.setFullscreenLabel(isFullscreen());
+    this.screens = new Screens(options.uiRoot, this.createScreenCallbacks(), {
+      preference: this.languagePreference,
+      locale: this.locale,
+      deviceLocale: resolveLocale('auto', this.browserLanguages()),
+    });
+    this.syncScreenState();
     this.install.start();
     this.stopFullscreenWatch = onFullscreenChange(() => this.handleFullscreenChange());
     this.hud = new Hud(options.uiRoot);
@@ -358,7 +321,10 @@ export class Game {
     this.gamepad.onConnectionChange = (connected) => {
       if (connected) this.unlockAudio();
       if (this.screen === 'playing' && !this.hud.root.hidden) {
-        this.hud.toast(connected ? 'Gamepad connected' : 'Gamepad disconnected', connected ? PALETTE.dash : PALETTE.ink);
+        this.hud.toast(
+          connected ? t('toast.gamepadConnected') : t('toast.gamepadDisconnected'),
+          connected ? PALETTE.dash : PALETTE.ink,
+        );
       }
     };
 
@@ -411,6 +377,150 @@ export class Game {
     }
   }
 
+  private browserLanguages(): string[] {
+    if (typeof navigator !== 'undefined') {
+      const languages = Array.isArray(navigator.languages) ? Array.from(navigator.languages) : [];
+      if (languages.length > 0) return languages;
+      if (navigator.language) return [navigator.language];
+    }
+    return ['en'];
+  }
+
+  private createScreenCallbacks(): ScreenCallbacks {
+    return {
+      onStart: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.startMatch(this.matchStartStage, false);
+      },
+      onSetupOpen: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.openMatchSetup();
+      },
+      onSetupClose: () => {
+        this.audio.click();
+        this.closeMatchSetup();
+      },
+      onRoundsChange: (delta: number) => this.adjustRounds(delta),
+      onRoundLengthChange: (delta: number) => this.adjustRoundLength(delta),
+      onStageToggle: (stage: StageId) => this.toggleStage(stage),
+      onDifficultySelect: (d: Difficulty) => this.selectDifficulty(d),
+      onQualitySelect: (q: QualityLevel) => this.selectQuality(q),
+      onLanguageSelect: (preference: LanguagePreference) => this.selectLanguage(preference),
+      onOptionsPageChange: (source?: HTMLElement) => this.forceRefreshPadMenu(source),
+      onOptions: () => {
+        this.unlockAudio();
+        this.audio.click();
+        this.openOptions();
+      },
+      onOptionsClose: () => {
+        this.audio.click();
+        this.closeOptions();
+      },
+      onInstall: () => {
+        this.unlockAudio();
+        this.audio.click();
+        void this.handleInstallClick();
+      },
+      onInstallHelpClose: () => {
+        this.audio.click();
+        this.closeInstallHelp();
+      },
+      onHelp: () => this.toggleHelp(),
+      onSoundSelect: (on: boolean) => this.setSoundOn(on),
+      onFpsSelect: (on: boolean) => this.setFpsOn(on),
+      onFullscreen: () => {
+        void this.handleFullscreenButton();
+      },
+      onFullscreenDismiss: () => this.dismissFullscreenPrompt(),
+      onResume: () => this.togglePause(),
+      onQuitToTitle: () => {
+        this.audio.click();
+        this.quitToTitle();
+      },
+      onRematch: () => {
+        this.audio.click();
+        this.screens.hideMatchResults();
+        this.startMatch(this.matchStartStage, true);
+      },
+      onTitle: () => {
+        this.audio.click();
+        this.quitToTitle();
+      },
+      onCloseHelp: () => this.closeHelp(),
+      onIntroSkip: () => this.skipStageIntro(),
+      onResultsAdvance: () => this.advanceFromRoundResults(),
+    };
+  }
+
+  /** Re-apply persisted state to a freshly constructed Screens instance. */
+  private syncScreenState(): void {
+    this.screens.setMatchSettings(this.matchSettings);
+    this.screens.setDifficultyLabel(this.difficulty);
+    this.screens.setQualityLabel(this.quality.level);
+    this.screens.setMuted(this.audio.muted);
+    this.screens.setFpsLabel(this.showFps);
+    this.screens.setFullscreenAvailable(this.fullscreenSupported);
+    this.screens.setFullscreenLabel(isFullscreen());
+    this.screens.setInstallVisible(this.install.available);
+  }
+
+  private selectLanguage(preference: LanguagePreference): void {
+    this.unlockAudio();
+    this.audio.click();
+    this.languagePreference = preference;
+    saveStoredLanguage(preference);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('lang')) {
+        url.searchParams.delete('lang');
+        window.history.replaceState(null, '', url.toString());
+      }
+    } catch {
+      /* history may be unavailable */
+    }
+    this.locale = resolveLocale(preference, this.browserLanguages());
+    setLocale(this.locale);
+    this.rebuildScreens();
+  }
+
+  /** Replace all DOM screens with a fresh localized instance, preserving current UI state. */
+  private rebuildScreens(): void {
+    const optionsOpen = this.screens.isOptionsVisible();
+    const setupOpen = this.screens.isMatchSetupVisible();
+    const installHelpOpen = this.screens.isInstallHelpVisible();
+    const promptOpen = this.screens.isFullscreenPromptVisible();
+    const helpVisible = this.helpOpen || this.screens.isHelpVisible();
+    const pauseVisible = this.screens.isPauseVisible();
+    const titleVisible = this.screen === 'title';
+
+    this.screens.destroy();
+    this.screens = new Screens(this.opts.uiRoot, this.createScreenCallbacks(), {
+      preference: this.languagePreference,
+      locale: this.locale,
+      deviceLocale: resolveLocale('auto', this.browserLanguages()),
+    });
+    this.syncScreenState();
+    if (titleVisible) this.screens.showTitle();
+    else this.screens.hideTitle();
+    this.screens.setPause(pauseVisible);
+    this.screens.setHelp(helpVisible);
+    this.screens.setOptionsVisible(optionsOpen);
+    this.screens.setMatchSetupVisible(setupOpen);
+    this.screens.setFullscreenPrompt(promptOpen);
+    if (installHelpOpen) this.screens.showInstallHelp(this.install.platform);
+
+    this.hud.refreshLanguage();
+    this.mobile?.refreshLanguage();
+    this.rotateGate.refreshLanguage();
+    this.padMenuRoot = null;
+    this.padMenuButtons = [];
+    this.padFocusIndex = 0;
+    this.padNavActive = false;
+    this.refreshPadMenu();
+  }
+
   // --- lifecycle -------------------------------------------------------------------
 
   start(): void {
@@ -448,7 +558,7 @@ export class Game {
     this.env.dispose();
     this.titleScene.dispose();
     this.audio.dispose();
-    this.screens.hideTitle();
+    this.screens.destroy();
     this.hud.destroy();
     this.fpsEl.remove();
     this.mobile?.hide();
@@ -768,6 +878,7 @@ export class Game {
 
   /** Which on-screen menu (if any) the gamepad can navigate right now. */
   private activeMenuRoot(): HTMLElement | null {
+    if (this.screens.isLanguagePickerVisible()) return this.screens.languagePickerOverlay;
     if (this.screens.isInstallHelpVisible()) return this.screens.installHelpOverlay;
     if (this.screens.isFullscreenPromptVisible()) return this.screens.fullscreenPrompt;
     if (this.screens.isOptionsVisible()) return this.screens.optionsOverlay;
@@ -794,6 +905,30 @@ export class Game {
         this.padMenuButtons.push(b);
       }
     }
+  }
+
+  /** Rebuild the focus list in place (e.g. after switching Options pages), optionally keeping focus on a button. */
+  private forceRefreshPadMenu(focusSource?: HTMLElement): void {
+    const root = this.activeMenuRoot();
+    const navActive = this.padNavActive;
+    for (const b of this.padMenuButtons) b.classList.remove('pad-focus');
+    this.padMenuRoot = root;
+    this.padMenuButtons = [];
+    this.padDirCode = '0,0';
+    if (!root) {
+      this.padFocusIndex = 0;
+      this.padNavActive = false;
+      return;
+    }
+    for (const b of root.querySelectorAll('button')) {
+      if (b instanceof HTMLButtonElement && !b.disabled && b.offsetParent !== null) {
+        this.padMenuButtons.push(b);
+      }
+    }
+    const idx = focusSource instanceof HTMLButtonElement ? this.padMenuButtons.indexOf(focusSource) : -1;
+    this.padFocusIndex = idx >= 0 ? idx : 0;
+    this.padNavActive = navActive && this.padMenuButtons.length > 0;
+    if (this.padNavActive) this.applyPadFocus();
   }
 
   private padMenuMove(dir: number): void {
@@ -846,7 +981,8 @@ export class Game {
         !this.screens.isHelpVisible() &&
         !this.screens.isFullscreenPromptVisible() &&
         !this.screens.isOptionsVisible() &&
-        !this.screens.isInstallHelpVisible()
+        !this.screens.isInstallHelpVisible() &&
+        !this.screens.isLanguagePickerVisible()
       ) {
         this.audio.click();
         this.openMatchSetup();
@@ -876,7 +1012,10 @@ export class Game {
         this.padDirRepeatAt = now + 170;
       }
       if (gp.backPressed) {
-        if (this.screens.isInstallHelpVisible()) {
+        if (this.screens.isLanguagePickerVisible()) {
+          this.screens.hideLanguagePicker();
+          this.audio.click();
+        } else if (this.screens.isInstallHelpVisible()) {
           this.closeInstallHelp();
           this.audio.click();
         } else if (this.screens.isMatchSetupVisible()) {
@@ -927,7 +1066,8 @@ export class Game {
           !this.screens.isHelpVisible() &&
           !this.screens.isFullscreenPromptVisible() &&
           !this.screens.isOptionsVisible() &&
-          !this.screens.isInstallHelpVisible()
+          !this.screens.isInstallHelpVisible() &&
+          !this.screens.isLanguagePickerVisible()
         ) {
           e.preventDefault();
           this.unlockAudio();
@@ -943,6 +1083,13 @@ export class Game {
 
   private handleAction(action: 'pause' | 'restart' | 'mute' | 'help' | 'telemetry' | 'fps'): void {
     this.unlockAudio();
+    if (this.screens.isLanguagePickerVisible()) {
+      if (action === 'pause') {
+        this.screens.hideLanguagePicker();
+        this.audio.click();
+      }
+      return;
+    }
     switch (action) {
       case 'pause':
         if (this.screens.isInstallHelpVisible()) {
@@ -1038,6 +1185,7 @@ export class Game {
     this.screen = 'title';
     this.paused = false;
     this.helpOpen = false;
+    this.screens.hideLanguagePicker();
     this.screens.setOptionsVisible(false);
     this.screens.setMatchSetupVisible(false);
     this.screens.hideInstallHelp();
@@ -1099,6 +1247,7 @@ export class Game {
   }
 
   private startMatch(startStage: StageId, skipIntro: boolean): void {
+    this.screens.hideLanguagePicker();
     this.screens.setFullscreenPrompt(false);
     this.screens.setOptionsVisible(false);
     this.screens.setMatchSetupVisible(false);
@@ -1297,7 +1446,7 @@ export class Game {
     if (this.screen === 'countdown') {
       if (this.sim.phase === 'playing') {
         this.screen = 'playing';
-        this.screens.setCountdown('GO!', 'go');
+        this.screens.setCountdown(t('countdown.go'), 'go');
         this.audio.countdown(0);
         this.goHideTimer = 0.75;
         this.mobile?.setPlaying(!this.paused && !this.helpOpen);
@@ -1360,7 +1509,7 @@ export class Game {
           this.models[ev.ballId].flashKO();
           if (ev.by !== null) {
             const scorer = ROSTER[ev.by];
-            this.hud.toast(`+1 ${scorer.name}!`, scorer.color);
+            this.hud.toast(t('toast.ko', { name: scorer.name }), scorer.color);
           }
           const v = this.viewBalls[ev.ballId];
           v.px = ball.x;
@@ -1579,6 +1728,9 @@ export class Game {
         roundLength: this.sim.roundTicksTotal / FIXED_HZ,
         setupOpen: this.screens.isMatchSetupVisible(),
         matchSettings: { ...this.matchSettings, stages: [...this.matchSettings.stages] },
+        languagePreference: this.languagePreference,
+        locale: this.locale,
+        languagePickerOpen: this.screens.isLanguagePickerVisible(),
       }),
       teleport: (ballId, x, z) => {
         this.sim.teleport(ballId, x, z);

@@ -13,7 +13,7 @@ npm ci             # exact install from the pinned lockfile
 npm run dev        # local dev server
 npm run build      # typecheck + production build into dist/ (also writes the service worker)
 npm run preview    # serve the built game offline
-npm test           # Vitest unit tests (108 tests)
+npm test           # Vitest unit tests (119 tests)
 npm run qa         # Playwright smoke test + screenshots (run `npm run build` first)
 ```
 
@@ -24,7 +24,7 @@ Requires Node.js 22 or newer (pinned to 26.15.1 in `mise.toml`).
 - **Move** — WASD or arrow keys (camera-relative: up moves up-screen).
 - **Dash** — Space. One burst per press (17 m/s for 0.18 s), 1.5 s cooldown, 1.5× hit power. The ring around your icon (and on the DASH button on mobile) shows the cooldown.
 - **Pause** — P or Esc. **Restart match** — R. **Help** — H. **Mute** — M. **Telemetry overlay** — T. **FPS counter** — F (or the Show FPS selector in OPTIONS on the title or pause menu; the choice is saved).
-- **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses/resumes. On menus (title, match setup, options panel, install steps, help, pause, match results, fullscreen prompt): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back. Start opens Match Setup on the title, starts from Match Setup, skips intros and pauses/resumes during play.
+- **Gamepad** (standard mapping) — in play: left stick or D-pad moves (camera-relative), A or RT dashes, Start pauses/resumes. On menus (title, match setup, options panel, language picker, install steps, help, pause, match results, fullscreen prompt): left stick or D-pad moves a highlighted selection, A confirms the selected button, B goes back. Start opens Match Setup on the title, starts from Match Setup, skips intros and pauses/resumes during play.
 
 Push rivals over the rim or into a stage hazard. When a ball is eliminated, the last hamster that touched it within the previous 3 seconds earns +1. No touch, no point. Eliminated hamsters respawn after 1.6 s with 1 second of invulnerability (blinking). Heavy hits above 9 m/s stun both balls briefly.
 
@@ -51,13 +51,15 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 ## UI and options
 
-- Title: **START MATCH**, **HELP**, **OPTIONS**. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) has selector rows for Difficulty (EASY / NORMAL / HARD), **Quality** (HIGH / LOW), Sound (ON / OFF) and Show FPS (ON / OFF), followed by an action row with FULLSCREEN and DONE (INSTALL APP joins beside them only when the browser offers installation). Quality changes apply live and persist; see Rendering and performance below. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it. The small badge in the bottom-right of the title screen and the version line in OPTIONS show `v<version> · <build>` so you can tell whether a cached page is current.
+- Title: **START MATCH**, **HELP**, **OPTIONS**, plus a globe language button in the top-right corner. START MATCH opens the **MATCH SETUP** sheet: rounds 1–10 (default 6), round time 30–180 s in 15 s steps (default 60) and arena toggles for Pantry Press / Counter Push / Sunflower Spin (at least one, default all three), then PLAY or BACK. Choices are saved in `localStorage` and reused by REMATCH; the selected arenas repeat in canonical order. The shared OPTIONS panel (open from the title or pause menu) keeps the original single-column rows and splits them across two fixed pages with `← Page name →` arrows: **Gameplay** (Difficulty EASY / NORMAL / HARD and Language) and **Display & Audio** (Quality HIGH / LOW, Sound ON / OFF and Show FPS ON / OFF). No scrolling is needed even on small landscape screens. FULLSCREEN (when supported), INSTALL APP (when installable) and DONE stay below both pages, followed by the `v<version> · <build>` line. Quality changes apply live and persist; see Rendering and performance below. Pause menu: **RESUME**, **OPTIONS**, **QUIT TO TITLE**. Enter or Space opens Match Setup, then starts the match from it. The small badge in the bottom-right of the title screen shows the same version label.
+- **Language** — English and Simplified Chinese are included. A fresh profile starts on **Auto**: it uses the first supported language in the browser's language list (`zh-*` → 简体中文, `en-*` → English) and falls back to English for unsupported locales. The title globe button opens the language picker directly, so players who cannot read the English menu can switch without finding OPTIONS first; the Options → Gameplay → Language row opens the same picker. Choosing English, 简体中文 or Auto applies live without reloading, updates the title/Options/HUD/stage text and `document.documentElement.lang`, and persists in `localStorage` under `hamster-ball-lang`; explicit choices stop following the device until Auto is chosen again.
 - URL options:
   - `?stage=<id>` — boot straight into a stage (`pantry-press`, `counter-push`, `sunflower-spin`; unknown values fall back to `pantry-press`). Round 1 starts there, then the match continues through the selected arena pool.
   - `?seed=<n>` — deterministic run (same seed and inputs give the same match).
   - `?quality=low|high` — force a quality preset for that load (overrides the saved choice; touch devices default to low). Changing quality in OPTIONS clears this override and saves the new choice.
+  - `?lang=en|zh` — force English or Simplified Chinese for that load (overrides the saved language preference). Choosing a language in the picker clears this override and saves the choice.
   - `?touch=1|0` — preview the mobile UI on desktop, or force keyboard layout on a touch device.
-  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script.
+  - `?qa=1` — enable the debug hooks (`window.__hamsterBall`) used by the QA script (the debug snapshot includes `languagePreference`, `locale` and `languagePickerOpen`).
 - Mobile: play in landscape. A dynamic virtual joystick appears where you touch the left half of the screen, and a dashed resting ghost pad sits bottom-left when idle as a hint for where to drag; a DASH button with a cooldown ring and a pause button sit on the right. Portrait shows a rotate gate. On touch devices the game asks **"Play fullscreen?"** on the title screen so the browser address bar stops eating the screen; **FULLSCREEN / EXIT FULLSCREEN** live in the OPTIONS panel on the title and pause menu ("NOT NOW" is remembered). During fullscreen play the mouse cursor hides after 1.5 s of inactivity and comes back as soon as the mouse moves.
 
 ## Tips
@@ -72,13 +74,13 @@ Difficulty (EASY / NORMAL / HARD) changes reaction time, edge margin, aim error,
 
 Static stage and title props are merged into a few spatial vertex-coloured batches, keeping the same geometry, shadows and colours with far fewer draw calls. High quality always renders the 3D view at native drawing-buffer resolution; low quality can step down only after sustained slow frames during visible, focused, active play (never on menus, pauses or CPU stalls).
 
-The **Quality** segments in OPTIONS (or `?quality=high|low`) choose the preset: HIGH uses DPR up to 2, MSAA, a 2048² shadow map, full particles and props; LOW caps the buffer at 1280×720, disables MSAA, uses a 1024² shadow map with blob shadows on balls, ×0.45 particles and ×0.55 decorative props. Switching applies immediately from the title or pause menu without losing match state.
+The **Quality** segments in OPTIONS → **Display & Audio** (or `?quality=high|low`) choose the preset: HIGH uses DPR up to 2, MSAA, a 2048² shadow map, full particles and props; LOW caps the buffer at 1280×720, disables MSAA, uses a 1024² shadow map with blob shadows on balls, ×0.45 particles and ×0.55 decorative props. Switching applies immediately from the title or pause menu without losing match state.
 
 ## Commands and checks
 
 ```
 npx tsc --noEmit    # strict typecheck
-npm test            # 108 unit tests (Vitest, no browser needed)
+npm test            # 119 unit tests (Vitest, no browser needed)
 npm run build       # typecheck + production bundle + service worker precache
 npm run qa          # preview server + Playwright smoke test, saves docs/qa/*.png
 ```
@@ -100,11 +102,11 @@ The favicon and app icons are rendered from the game's own 3D hamster ball (Nibb
 Release checklist:
 
 1. Run the checks: `npx tsc --noEmit`, `npm test`, `npm run build`, `npm run qa` (green, with updated QA screenshots/docs).
-2. Bump the version and lockfile without tagging yet (current release: `1.2.1`):
+2. Bump the version and lockfile without tagging yet (current release: `1.3.0`):
    `npm version patch --no-git-tag-version` (use `minor` or `major` as appropriate; updates `package.json` and `package-lock.json`).
-3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.2.1` (or include the bump in the feature/fix commit).
+3. Commit the release, including the version bump, docs and QA screenshots, with a Conventional Commit such as `chore(release): v1.3.0` (or include the bump in the feature/fix commit).
 4. Tag and push:
-   `git tag -a v1.2.1 -m "Hamster Ball v1.2.1"`
+   `git tag -a v1.3.0 -m "Hamster Ball v1.3.0"`
    `git push && git push --tags`
 5. Watch the Pages workflow (`.github/workflows/pages.yml`): it runs typecheck, tests and build with the commit SHA as the build ID, then deploys `dist/`.
 6. Verify the live title/Options label shows `vX.Y.Z · <short sha>` matching the released commit. Returning players with an old PWA cache see the previous version/build label until the new service worker takes over on reload or next launch.
