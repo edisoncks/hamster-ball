@@ -2017,8 +2017,9 @@ async function languageRun(browser) {
       pickerButtons.some((t) => t.includes('Auto (English)')) &&
       pickerButtons.some((t) => t.includes('English')) &&
       pickerButtons.some((t) => t.includes('简体中文')) &&
+      pickerButtons.some((t) => t.includes('Bahasa Melayu')) &&
       (await getState(page)).languagePickerOpen,
-    'Language row opens the picker with Auto (English), English and 简体中文',
+    'Language row opens the picker with Auto (English), English, 简体中文 and Bahasa Melayu',
   );
   await page.locator('.language-picker-overlay .lang-btn[data-lang="zh"]').click();
   await page.waitForTimeout(260);
@@ -2142,6 +2143,121 @@ async function languageRun(browser) {
   await page.locator('.options-overlay .panel-actions .btn.primary').click();
   await page.waitForTimeout(160);
 
+  // Malay: pick from the title globe, verify live switch, options wording, compact fit and persistence.
+  await page.locator('.title-lang-btn').click();
+  await page.waitForTimeout(120);
+  const msPickerLabels = await page.locator('.language-picker-overlay .lang-btn').allTextContents();
+  check(
+    msPickerLabels.some((t) => t.includes('Bahasa Melayu')) &&
+      (await page.locator('.language-picker-overlay .lang-btn[data-lang="ms"]').count()) === 1,
+    'language picker includes a Bahasa Melayu entry',
+  );
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="ms"]').click();
+  await page.waitForTimeout(280);
+  st = await getState(page);
+  const msMenu = (await page.locator('.title-screen .menu-buttons .btn').allTextContents()).map((t) => t.trim());
+  const msTitleText = ((await page.locator('.game-title').textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  check(
+    st.languagePreference === 'ms' &&
+      st.locale === 'ms' &&
+      (await page.evaluate(() => document.documentElement.lang)) === 'ms' &&
+      (await page.title()) === 'Bola Hamster' &&
+      msMenu.join(',') === 'MULA MAIN,BANTUAN,TETAPAN' &&
+      ((await page.locator('.tagline').textContent()) ?? '').includes('empat ekor hamster') &&
+      ((await page.textContent('.title-lang-btn')) ?? '').trim() === 'Bahasa Melayu' &&
+      msTitleText === 'BOLA HAMSTER' &&
+      (await page.evaluate(() => localStorage.getItem('hamster-ball-lang'))) === 'ms' &&
+      !(await page.locator('.language-picker-overlay').isVisible()),
+    `choosing Bahasa Melayu switches the title live and persists ms (${msTitleText} · ${msMenu.join(',')})`,
+  );
+  await shot(page, 'title-ms.png');
+  await page.locator('.title-lang-btn').click();
+  await page.waitForTimeout(140);
+  const msAllLabels = await page.locator('.language-picker-overlay .lang-btn').allTextContents();
+  check(
+    (await page.locator('.language-picker-overlay .lang-btn').count()) === 4 &&
+      (await page.locator('.language-picker-overlay .lang-btn.on').getAttribute('data-lang')) === 'ms' &&
+      msAllLabels.some((t) => t.includes('Auto (English)')),
+    'Malay picker shows four entries with Bahasa Melayu active and Auto resolving the English device',
+  );
+  await shot(page, 'language-picker-ms.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(140);
+
+  await page.locator('.title-screen .menu-buttons .btn').nth(2).click(); // TETAPAN
+  await page.waitForTimeout(180);
+  const msGameplay = {
+    title: ((await page.locator('.options-overlay h2').textContent()) ?? '').trim(),
+    page: ((await page.textContent('.page-current')) ?? '').trim(),
+    diffLabel: ((await page.locator('.options-overlay .opt-label').first().textContent()) ?? '').trim(),
+    diffButtons: (await page.locator('.options-overlay .seg-btn[data-difficulty]').allTextContents()).map((t) => t.trim()).join(','),
+    langValue: ((await page.locator('.options-overlay .value-btn').textContent()) ?? '').trim(),
+  };
+  check(
+    msGameplay.title === 'TETAPAN' &&
+      msGameplay.page === 'Permainan' &&
+      msGameplay.diffLabel === 'Kesukaran' &&
+      msGameplay.diffButtons === 'MUDAH,BIASA,SUSAH' &&
+      msGameplay.langValue === 'Bahasa Melayu',
+    `Malay Options shows TETAPAN / Permainan / Kesukaran and the active language (${msGameplay.page} · ${msGameplay.diffButtons})`,
+  );
+  await page.locator('.options-overlay .page-arrow').last().click();
+  await page.waitForTimeout(160);
+  const msDisplay = {
+    page: ((await page.textContent('.page-current')) ?? '').trim(),
+    labels: (await page.locator('.options-overlay .opt-page:not([hidden]) .opt-label').allTextContents()).map((t) => t.trim()).join(','),
+    values: (await page.locator('.options-overlay .opt-page:not([hidden]) .seg-btn').allTextContents()).map((t) => t.trim()).join(','),
+  };
+  check(
+    msDisplay.page === 'Paparan & Audio' &&
+      msDisplay.labels === 'Kualiti,Bunyi,Papar FPS' &&
+      msDisplay.values === 'TINGGI,RENDAH,ON,OFF,ON,OFF',
+    `Malay Display & Audio uses Kualiti / Bunyi / Papar FPS with ON/OFF (${msDisplay.labels} · ${msDisplay.values})`,
+  );
+  await shot(page, 'options-ms.png');
+  // Compact phone layout: Malay labels must still fit without scrolling at 844×390.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(220);
+  await page.locator('.options-overlay .page-arrow').first().click();
+  await page.waitForTimeout(160);
+  const msPhoneFit = await page.evaluate(() => {
+    const el = document.querySelector('.options-panel');
+    return { h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, vh: innerHeight };
+  });
+  check(
+    ((await page.textContent('.page-current')) ?? '').trim() === 'Permainan' &&
+      msPhoneFit.sh <= msPhoneFit.ch + 1 &&
+      msPhoneFit.h <= msPhoneFit.vh,
+    `Malay Options fits without scrolling on 844×390 (${msPhoneFit.h}/${msPhoneFit.vh} px)`,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(160);
+  await page.locator('.options-overlay .panel-actions .btn.primary').click();
+  await page.waitForTimeout(160);
+
+  // Reload persistence for Malay, then return to Auto (English) for the remaining flows.
+  await page.reload({ waitUntil: 'load' });
+  await waitGame(page);
+  await page.waitForTimeout(420);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'ms' &&
+      st.locale === 'ms' &&
+      ((await page.locator('.title-screen .menu-buttons .btn').first().textContent()) ?? '').trim() === 'MULA MAIN',
+    'saved Malay preference persists across reload',
+  );
+  await page.locator('.title-lang-btn').click();
+  await page.waitForTimeout(120);
+  await page.locator('.language-picker-overlay .lang-btn[data-lang="auto"]').click();
+  await page.waitForTimeout(280);
+  st = await getState(page);
+  check(
+    st.languagePreference === 'auto' &&
+      st.locale === 'en' &&
+      ((await page.locator('.title-screen .menu-buttons .btn').first().textContent()) ?? '').trim() === 'START MATCH',
+    'choosing Auto from Malay returns to the English device',
+  );
+
   // Live language switch from pause keeps the match paused and resumes cleanly.
   await page.goto(`${BASE}/?qa=1&seed=42&stage=pantry-press&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
   await waitGame(page);
@@ -2219,6 +2335,25 @@ async function languageRun(browser) {
     'Auto follows a zh-CN device locale on a fresh profile',
   );
   await zhDevice.context.close();
+
+  // Device locale ms-MY on a fresh profile resolves Auto to Malay.
+  const msDevice = await newPage(browser, 'language-ms-device', { width: 1280, height: 720 }, { locale: 'ms-MY' });
+  await msDevice.page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['ms-MY', 'ms'] });
+    Object.defineProperty(navigator, 'language', { get: () => 'ms-MY' });
+  });
+  await msDevice.page.goto(`${BASE}/?qa=1&seed=42&quality=high${QA_SCALE_PARAM}`, { waitUntil: 'load' });
+  await waitGame(msDevice.page);
+  await msDevice.page.waitForTimeout(420);
+  const msSt = await getState(msDevice.page);
+  check(
+    msSt.languagePreference === 'auto' &&
+      msSt.locale === 'ms' &&
+      (await msDevice.page.evaluate(() => document.documentElement.lang)) === 'ms' &&
+      ((await msDevice.page.textContent('.title-lang-btn')) ?? '').trim() === 'Bahasa Melayu',
+    'Auto follows a ms-MY device locale on a fresh profile',
+  );
+  await msDevice.context.close();
 
   // Unsupported device locale falls back to English for Auto.
   const frDevice = await newPage(browser, 'language-fr-device', { width: 1280, height: 720 }, { locale: 'fr-FR' });

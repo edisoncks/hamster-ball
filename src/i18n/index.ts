@@ -1,15 +1,17 @@
 import { STORAGE_KEYS } from '../core/config';
 import { en, type MessageCatalog, type MessageKey } from './en';
+import { ms } from './ms';
 import { zh } from './zh';
 
 export type { MessageKey };
-export type Locale = 'en' | 'zh';
-export type LanguagePreference = 'auto' | 'en' | 'zh';
+export type Locale = 'en' | 'zh' | 'ms';
+export type LanguagePreference = 'auto' | 'en' | 'zh' | 'ms';
 export type MessageParams = Record<string, string | number>;
 
-export const CATALOGS: Record<Locale, MessageCatalog> = { en, zh };
-export const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', zh: '简体中文' };
-export const LOCALE_TAGS: Record<Locale, string> = { en: 'en', zh: 'zh-CN' };
+export const CATALOGS: Record<Locale, MessageCatalog> = { en, zh, ms };
+export const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', zh: '简体中文', ms: 'Bahasa Melayu' };
+export const LOCALE_TAGS: Record<Locale, string> = { en: 'en', zh: 'zh-CN', ms: 'ms' };
+const LOCALES = Object.keys(CATALOGS) as Locale[];
 
 let activeLocale: Locale = 'en';
 
@@ -19,7 +21,7 @@ export function getLocale(): Locale {
 
 /** Set the active locale and keep the document language attribute and tab title in sync. */
 export function setLocale(locale: Locale): void {
-  activeLocale = locale === 'zh' ? 'zh' : 'en';
+  activeLocale = LOCALES.includes(locale) ? locale : 'en';
   if (typeof document !== 'undefined') {
     document.documentElement.lang = LOCALE_TAGS[activeLocale];
     document.title = translate(activeLocale, 'app.name');
@@ -61,7 +63,7 @@ export function nativeLanguageName(locale: Locale): string {
 }
 
 export function normalizeLanguage(raw: unknown): LanguagePreference | null {
-  return raw === 'auto' || raw === 'en' || raw === 'zh' ? raw : null;
+  return raw === 'auto' || (LOCALES as string[]).includes(raw as string) ? (raw as LanguagePreference) : null;
 }
 
 /** Stored preference; missing or corrupt values fall back to `auto`. */
@@ -69,18 +71,19 @@ export function parseStoredLanguage(raw: string | null | undefined): LanguagePre
   return normalizeLanguage(raw) ?? 'auto';
 }
 
-/** Valid `?lang=en|zh` override; anything else is ignored. */
+/** Valid `?lang=en|zh|ms` override; anything else is ignored. */
 export function parseLanguageOverride(search: string): Locale | null {
   const raw = new URLSearchParams(search).get('lang');
-  return raw === 'en' || raw === 'zh' ? raw : null;
+  return (LOCALES as string[]).includes(raw ?? '') ? (raw as Locale) : null;
 }
 
 /** Map a device/browser language list to a supported locale, preferring order. */
 export function resolveLocale(preference: LanguagePreference, languages: readonly string[]): Locale {
-  if (preference === 'en' || preference === 'zh') return preference;
+  if (preference !== 'auto') return preference;
   for (const tag of languages) {
     const base = String(tag).toLowerCase().split(/[-_]/)[0];
     if (base === 'zh') return 'zh';
+    if (base === 'ms' || base === 'msa') return 'ms';
     if (base === 'en') return 'en';
   }
   return 'en';

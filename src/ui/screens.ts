@@ -502,6 +502,7 @@ export class Screens {
       ['auto', this.autoLabel()],
       ['en', nativeLanguageName('en')],
       ['zh', nativeLanguageName('zh')],
+      ['ms', nativeLanguageName('ms')],
     ];
     for (const [pref, label] of choices) {
       const b = el('button', 'lang-btn') as HTMLButtonElement;

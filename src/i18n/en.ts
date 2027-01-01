@@ -1,6 +1,6 @@
 /**
  * English message catalog. Keys and placeholders here are the source of truth
- * for every other locale: `zh.ts` is typed against `MessageKey`.
+ * for every other locale: `zh.ts` and `ms.ts` are typed against `MessageKey`.
  */
 export const en = {
   'app.name': 'Hamster Ball',
